@@ -269,6 +269,8 @@ function applyAgentName(name) {
   const brand = document.querySelector('.brand__name'); if (brand) brand.textContent = label
   const rd = $('#rd-vessel'); if (rd) rd.textContent = label
   refreshTitle()
+  // Re-render the transcript so existing message headers pick up the new name.
+  if (state.view === 'comms' && state.messages.length) renderTranscript()
   if (state.view === 'about') renderView()
 }
 
@@ -706,7 +708,7 @@ function messageNode(m, index) {
   const isUser = m.role === 'user'
   const isSystem = m.role === 'system' || m.role === 'tool'
   const cls = isUser ? 'msg--user' : isSystem ? 'msg--system' : 'msg--assistant'
-  const who = isUser ? 'Operator' : isSystem ? (m.name || 'System') : 'Hermes'
+  const who = isUser ? 'Operator' : isSystem ? (m.name || 'System') : (state.agentName || 'Hermes')
   const body = h('div', { class: 'msg__body' })
   body.innerHTML = markdown(m.text || '')
   if (state.streaming && index === state.messages.length - 1 && !isUser) body.classList.add('stream-cursor')
