@@ -16,7 +16,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - **Interface** — LCARS (Star Trek TNG) shell with five views:
   - **Comms**: streaming transcript, reasoning streamed into the telemetry feed,
     live telemetry feed, and context/token meters.
-  - **Sessions**: browse and reopen stored sessions.
+  - **Sessions**: browse and reopen stored sessions, and delete individual sessions
+    (`session.delete`) behind an LCARS confirmation.
   - **Systems**: gateway status/health, disk and profile readouts, gateway
     messaging-platform connections, cron jobs (`/api/cron/jobs`), and a live tail
     of the Hermes logs (`/api/logs`).
