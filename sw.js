@@ -3,12 +3,11 @@
 // Network-first: the live app always wins when reachable, and the cached shell is
 // only a fallback (e.g. the installed icon opened while the bridge is briefly down).
 // The gateway proxy (/api/*, /assets/*, …) is never intercepted — only same-origin
-// GETs of the static shell are cached. Dependency-free, like the rest of the app.
+// GETs of the static shell are cached. Paths are relative so the worker also works
+// when hosted under a sub-path (e.g. GitHub Pages). Dependency-free, like the rest.
 const CACHE = 'lcars-shell-v1'
-const CORE = [
-  '/', '/index.html', '/manifest.webmanifest',
-  '/favicon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',
-]
+const INDEX = new URL('index.html', self.location).href
+const CORE = ['./', 'index.html', 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -44,6 +43,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res
       })
-      .catch(() => caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match('/index.html') : undefined))),
+      .catch(() => caches.match(req).then((hit) => hit || (req.mode === 'navigate' ? caches.match(INDEX) : undefined))),
   )
 })
