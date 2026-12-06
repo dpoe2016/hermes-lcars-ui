@@ -6,8 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-06
+
 ### Added
 
+- **Files** — Markdown files (`.md`/`.markdown`/`text/markdown`) render in the preview
+  pane as rich HTML (escaped first) in the LCARS message-body styling, instead of raw
+  source; other text files keep the monospace `<pre>`.
+- **Files** — the preview pane is resizable by dragging an LCARS splitter between the
+  library list and the preview; width is clamped to 220–760 px and remembered.
 - Automatic release workflow: pushing a `v…` tag runs the full test gate, bundles
   `public/` + `server/` (+ package files and docs) into `hermes-lcars-ui-<tag>.zip`,
   and creates or updates the matching GitHub release with that asset.
@@ -86,5 +93,6 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/v1.0.0
