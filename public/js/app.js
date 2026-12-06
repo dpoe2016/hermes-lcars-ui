@@ -527,7 +527,7 @@ function composer() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   })
   ta.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.files || [])]
+    const files = dataFiles(e.clipboardData)
     if (files.length) { e.preventDefault(); attachFiles(files) }
   })
 
@@ -551,7 +551,7 @@ function composer() {
   el.addEventListener('drop', (e) => {
     e.preventDefault()
     el.classList.remove('drag')
-    const files = [...(e.dataTransfer?.files || [])]
+    const files = dataFiles(e.dataTransfer)
     if (files.length) attachFiles(files)
   })
   queueMicrotask(renderAttachments)
@@ -559,6 +559,23 @@ function composer() {
 }
 
 // ── attachments ─────────────────────────────────────────────────────────────
+// Pull files out of a clipboard/drop DataTransfer. Screenshots copied from the OS
+// clipboard often surface only as items (kind "file") with DataTransfer.files empty
+// on some platforms, so fall back to the item list.
+function dataFiles(dt) {
+  if (!dt) return []
+  const direct = [...(dt.files || [])]
+  if (direct.length) return direct
+  const out = []
+  for (const item of dt.items || []) {
+    if (item && item.kind === 'file' && typeof item.getAsFile === 'function') {
+      const f = item.getAsFile()
+      if (f) out.push(f)
+    }
+  }
+  return out
+}
+
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -586,12 +603,14 @@ async function attachFiles(fileList) {
   if (!files.length) return
   if (!demo && !(await ensureSession())) return
   for (const file of files) {
+    const isImage = file.type.startsWith('image/')
+    const name = file.name || (isImage ? 'screenshot.png' : 'attachment')
     if (file.size > MAX_ATTACH_BYTES) {
-      toast(`${file.name} is too large (max ${humanSize(MAX_ATTACH_BYTES)})`, 'err')
+      toast(`${name} is too large (max ${humanSize(MAX_ATTACH_BYTES)})`, 'err')
       continue
     }
     if (demo) {
-      state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: file.type.startsWith('image/') ? 'image' : 'file', name: file.name, appendText: `[User attached ${file.type.startsWith('image/') ? 'image' : 'file'}: ${file.name}]` })
+      state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: isImage ? 'image' : 'file', name, appendText: `[User attached ${isImage ? 'image' : 'file'}: ${name}]` })
       renderAttachments()
       continue
     }
@@ -599,15 +618,15 @@ async function attachFiles(fileList) {
     renderAttachments()
     try {
       const dataUrl = await fileToDataUrl(file)
-      if (file.type.startsWith('image/')) {
+      if (isImage) {
         const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
-        const res = await gw.request('image.attach_bytes', { session_id: state.sessionId, content_base64: base64, filename: file.name }, ATTACH_TIMEOUT)
-        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'image', name: res.name || file.name, path: res.path, appendText: res.text || `[User attached image: ${file.name}]` })
+        const res = await gw.request('image.attach_bytes', { session_id: state.sessionId, content_base64: base64, filename: name }, ATTACH_TIMEOUT)
+        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'image', name: res.name || name, path: res.path, appendText: res.text || `[User attached image: ${name}]` })
       } else {
-        const res = await gw.request('file.attach', { session_id: state.sessionId, data_url: dataUrl, name: file.name }, ATTACH_TIMEOUT)
-        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'file', name: res.name || file.name, appendText: res.ref_text || `@file:${res.path}` })
+        const res = await gw.request('file.attach', { session_id: state.sessionId, data_url: dataUrl, name }, ATTACH_TIMEOUT)
+        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'file', name: res.name || name, appendText: res.ref_text || `@file:${res.path}` })
       }
-      toast(`Attached ${file.name}`, 'ok')
+      toast(`Attached ${name}`, 'ok')
     } catch (e) {
       toast(`Attach failed: ${e.message || e}`, 'err')
     } finally {
