@@ -64,12 +64,35 @@ const state = {
   streaming: false,
   toolCount: 0,
   attachments: [],
+  reasoningLive: null,
 }
 
 const feedPush = (kind, text) => {
   state.feed.unshift({ t: fmtClock(), kind, text })
   state.feed = state.feed.slice(0, 80)
   if (state.view === 'comms') renderFeed()
+}
+
+// Reasoning (thinking) streams into the telemetry feed: one live entry that
+// grows while the model thinks, sealed when the turn ends. Renders are
+// coalesced so token-by-token deltas don't thrash the DOM.
+let feedTimer = 0
+const scheduleFeedRender = () => {
+  if (feedTimer) return
+  feedTimer = setTimeout(() => { feedTimer = 0; if (state.view === 'comms') renderFeed() }, 60)
+}
+function feedReasoning(text) {
+  if (!text) return
+  if (!state.reasoningLive) {
+    state.reasoningLive = { t: fmtClock(), kind: 'reasoning', text: '' }
+    state.feed.unshift(state.reasoningLive)
+    state.feed = state.feed.slice(0, 80)
+  }
+  state.reasoningLive.text += esc(text)
+  scheduleFeedRender()
+}
+function commitReasoning() {
+  state.reasoningLive = null
 }
 
 // ── gateway client ──────────────────────────────────────────────────────────
@@ -122,7 +145,7 @@ function onGatewayEvent(type, payload, params) {
       feedPush('ready', 'Gateway ready · protocol online')
       break
     case 'message.start':
-      if (forActive) startAssistant()
+      if (forActive) { commitReasoning(); startAssistant() }
       break
     case 'message.delta':
       if (!forActive) break
@@ -130,6 +153,7 @@ function onGatewayEvent(type, payload, params) {
       break
     case 'reasoning.delta':
     case 'thinking.delta':
+    case 'reasoning.available':
       if (forActive) appendReasoning(payload.text || '')
       break
     case 'message.interim':
@@ -205,9 +229,7 @@ function appendReasoning(text) {
   let last = state.messages[state.messages.length - 1]
   if (!last || last.role !== 'assistant') { startAssistant(); last = state.messages[state.messages.length - 1] }
   last.reasoning = (last.reasoning || '') + text
-  const el = document.querySelector(`[data-msg="${state.messages.length - 1}"] .msg__reasoning`)
-  if (el) el.textContent = last.reasoning
-  else appendMessageNode(state.messages.length - 1)
+  feedReasoning(text)
   scrollTranscript()
 }
 
@@ -220,6 +242,7 @@ function finishAssistant(payload) {
     m.ts = Date.now() / 1000
   }
   appendMessageNode(state.messages.length - 1, true)
+  commitReasoning()
   if (payload.usage) { state.usage = { ...(state.usage || {}), usage: payload.usage }; renderMeters() }
   setBusy(false)
   scrollTranscript()
@@ -300,7 +323,6 @@ function messageNode(m, index) {
     ),
     body,
   ]
-  if (m.reasoning) children.push(h('div', { class: 'msg__reasoning' }, m.reasoning))
   return h('div', { class: `msg ${cls}`, dataset: { msg: index } }, ...children)
 }
 
@@ -637,7 +659,7 @@ function renderFeed() {
   el.innerHTML = ''
   if (!state.feed.length) { el.append(h('div', { class: 'panel__label' }, 'No traffic yet.')); return }
   for (const f of state.feed.slice(0, 30)) {
-    el.append(h('div', { class: 'feed__item' },
+    el.append(h('div', { class: `feed__item${f.kind === 'reasoning' ? ' feed__item--reasoning' : ''}` },
       h('span', { class: 'feed__t' }, f.t),
       h('span', { class: 'feed__x', html: f.text }),
     ))
@@ -650,14 +672,14 @@ function renderMeters() {
   el.innerHTML = ''
   const u = state.usage || {}
   const usage = u.usage || {}
-  const ctx = usage.context_tokens ?? u.context_tokens ?? 0
-  const len = usage.context_length ?? u.context_length ?? 0
-  const pct = len ? Math.min(100, Math.round((ctx / len) * 100)) : 0
+  const ctx = usage.context_used ?? usage.context_tokens ?? u.context_tokens ?? 0
+  const len = usage.context_max ?? usage.context_length ?? u.context_length ?? 0
+  const pct = len ? Math.min(100, Math.round((ctx / len) * 100)) : (usage.context_percent ?? 0)
   el.append(
     meter('Context', `${fmtNum(ctx)} / ${len ? fmtNum(len) : '—'}`, pct),
-    meter('Input tokens', fmtNum(usage.input_tokens ?? u.input_tokens ?? 0), null, 'lav'),
-    meter('Output tokens', fmtNum(usage.output_tokens ?? u.output_tokens ?? 0), null, 'blue'),
-    meter('API calls', fmtNum(usage.api_calls ?? u.api_calls ?? 0), null, 'teal'),
+    meter('Input tokens', fmtNum(usage.input ?? usage.input_tokens ?? u.input_tokens ?? 0), null, 'lav'),
+    meter('Output tokens', fmtNum(usage.output ?? usage.output_tokens ?? u.output_tokens ?? 0), null, 'blue'),
+    meter('API calls', fmtNum(usage.calls ?? usage.api_calls ?? u.api_calls ?? 0), null, 'teal'),
   )
 }
 

@@ -383,16 +383,6 @@ html, body {
 .msg__body pre { font-family: var(--font-mono); background: #0c0c1a; border-left: 3px solid var(--teal); padding: 10px 14px; border-radius: 6px; overflow: auto; font-size: 13px; color: #cfe8ff; }
 .msg__body h1, .msg__body h2, .msg__body h3 { font-family: var(--font-display); letter-spacing: 0.08em; color: var(--gold); margin: 8px 0 4px; }
 
-.msg__reasoning {
-  border-left: 3px dashed var(--mauve);
-  color: var(--lavender);
-  font-style: italic;
-  font-size: 13px;
-  padding: 4px 12px;
-  opacity: 0.85;
-  white-space: pre-wrap;
-}
-
 .stream-cursor::after {
   content: '▋';
   color: var(--orange);
@@ -478,6 +468,9 @@ html, body {
 .feed__t { font-family: var(--font-mono); color: var(--text-dim); font-size: 10px; flex: none; }
 .feed__x { color: var(--text); }
 .feed__x b { color: var(--teal); }
+.feed__item--reasoning { border-bottom-color: #241a33; }
+.feed__item--reasoning .feed__t { color: var(--mauve); }
+.feed__item--reasoning .feed__x { color: var(--lavender); font-style: italic; white-space: pre-wrap; }
 
 .meter { padding: 10px 14px; }
 .meter__row { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 4px; }

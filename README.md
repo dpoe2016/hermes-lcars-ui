@@ -29,9 +29,9 @@ no bundler; plain ES modules + a small Node bridge). Easy to read, easy to audit
 ## Features
 
 - **Comms** — live streaming transcript over the canonical `tui_gateway` JSON-RPC
-  (`prompt.submit`, `message.delta`, `message.complete`), inline reasoning blocks,
-  collapsible tool-call cards (`tool.start` / `tool.complete`), a live telemetry
-  feed, and context/token meters.
+  (`prompt.submit`, `message.delta`, `message.complete`), the model's reasoning
+  streamed into the telemetry feed, collapsible tool-call cards (`tool.start` /
+  `tool.complete`), a live telemetry feed, and context/token meters.
 - **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
 - **Systems** — gateway status and health (`/api/status`), disk and profile readouts.
 - **Model** — provider and model manifest (`model.options`).

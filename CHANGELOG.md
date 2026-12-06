@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clipboard paste, staged through `image.attach_bytes` (images) or `file.attach`
   (other files) over `/api/ws`, with removable chips before transmit.
 
+### Changed
+
+- Reasoning (thinking) now streams into the telemetry feed instead of appearing
+  as an inline block under each reply; also handles `reasoning.available` from
+  non-streaming providers.
+
+### Fixed
+
+- Telemetry meters (context, input/output tokens, API calls) now read the
+  gateway's actual `Usage` keys (`context_used`/`context_max`/`input`/`output`/
+  `calls`) instead of the deprecated `*_tokens` names, so they update live.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
