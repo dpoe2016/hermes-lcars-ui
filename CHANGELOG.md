@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-06
+
+### Added
+
+- Publish tagged releases to npm (#20)
+
+### Changed
+
+- Bring the AGENTS.md release flow up to the bot landing (#19)
+
 ## [1.1.1] - 2026-12-06
 
 ### Changed
@@ -108,7 +118,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/v1.0.0
