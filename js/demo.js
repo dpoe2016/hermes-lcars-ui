@@ -45,6 +45,7 @@ export const DEMO = {
   ],
   feed: [
     { t: '10:15:00', kind: 'ready', text: 'Gateway ready · protocol online' },
+    { t: '10:15:01', kind: 'reasoning', text: "The operator wants a course to Deneb plus a travel-time estimate. I'll consult the navigation database and the warp speed tables." },
     { t: '10:15:02', kind: 'tool', text: '<b>navigation_plot</b> dispatched' },
     { t: '10:15:03', kind: 'tool', text: '<b>navigation_plot</b> complete · 1.2s' },
     { t: '10:15:03', kind: 'tool', text: '<b>warp_tables</b> dispatched' },
