@@ -4,6 +4,13 @@
   "private": false,
   "description": "A Star Trek LCARS interface for the Hermes agent gateway — a zero-dependency operator console.",
   "type": "module",
+  "files": [
+    "public",
+    "server"
+  ],
+  "bin": {
+    "hermes-lcars-ui": "server/bridge.mjs"
+  },
   "engines": {
     "node": ">=18"
   },
@@ -12,7 +19,8 @@
     "dev": "node server/bridge.mjs --dev",
     "spawn": "node server/bridge.mjs --spawn",
     "check": "node scripts/check-syntax.mjs && tsc --noEmit",
-    "test": "node scripts/check-syntax.mjs && tsc --noEmit && node scripts/smoke.mjs"
+    "test": "node scripts/check-syntax.mjs && tsc --noEmit && node scripts/smoke.mjs",
+    "prepublishOnly": "npm test"
   },
   "keywords": [
     "hermes",
