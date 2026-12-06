@@ -40,16 +40,32 @@ every request with HTTP Basic (any username, code as password) plus an `HttpOnly
 `lcars_gate` cookie that the same-origin WebSocket upgrade sends automatically. A
 wildcard `--host 0.0.0.0` is widened to dual-stack (`::`) so IPv6/hostname clients are
 reachable too; if you change the bind/gate logic, keep that WebSocket path working — see
-`authOk` in `server/bridge.mjs:91`. `/__ui/health` is handled **before** `authOk`, so it
+`authOk` in `server/bridge.mjs`. `/__ui/health` is handled **before** `authOk`, so it
 stays reachable without the code (the smoke test relies on this).
+
+## HTTPS / microphone access
+
+Browser APIs such as Web Speech (voice input) require a secure context. They work over
+HTTP on `localhost`, but for LAN access the bridge must serve HTTPS. Enable TLS with the
+`--tls` flag (auto-generates a self-signed certificate) or provide your own certificate:
+
+```bash
+node server/bridge.mjs --host 0.0.0.0 --tls
+# or with your own cert:
+node server/bridge.mjs --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
+```
+
+Env equivalents: `HERMES_UI_TLS=1`, `HERMES_UI_TLS_CERT`, `HERMES_UI_TLS_KEY`.
+Self-signed certificates are stored in `.certs/` (gitignored); browsers will warn about
+them and must be told to proceed.
 
 ## Architecture
 
 - `server/bridge.mjs` — dependency-free static server + proxy. Serves `public/`, proxies
   REST `/api/*` (adds `X-Hermes-Session-Token`) and tunnels the `/api/ws` WebSocket
   (appends `?token=`). The browser **never sees the token**. It also injects
-  `window.__HERMES_UI__` into served HTML via `injectBootstrap` (`server/bridge.mjs:241`),
-  which `public/js/app.js:13` reads to decide bridge ("managed") vs direct mode.
+  `window.__HERMES_UI__` into served HTML via `injectBootstrap` in `server/bridge.mjs`,
+  which `public/js/app.js` reads to decide bridge ("managed") vs direct mode.
 - `public/js/app.js` — all views/state/event handling (single large file).
 - `public/js/rpc.js` — `GatewayClient`: JSON-RPC 2.0 over `/api/ws`, reconnect w/
   exponential backoff, `gateway.ping` heartbeat.

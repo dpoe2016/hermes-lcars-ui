@@ -624,6 +624,11 @@ function toggleVoice() {
     }
     recognition.onerror = (event) => {
       if (event.error === 'no-speech' || event.error === 'aborted') return
+      if (event.error === 'not-allowed') {
+        toast('Microphone blocked. Voice needs HTTPS or http://localhost', 'err')
+        try { recognition.stop() } catch {}
+        return
+      }
       toast(`Voice input error: ${event.error}`, 'err')
       try { recognition.stop() } catch {}
     }

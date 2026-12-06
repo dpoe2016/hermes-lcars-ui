@@ -17,9 +17,12 @@
  *                          [--access-code <code>]  # shared gate for non-loopback binds
  *                          [--spawn]   # start `hermes dashboard` if none is reachable
  *                          [--open]    # open the browser
+ *                          [--tls]     # serve over HTTPS (auto self-signed cert)
+ *                          [--tls-cert <path> --tls-key <path>]
  *
  * Env equivalents: HERMES_BACKEND_URL, HERMES_SESSION_TOKEN, HERMES_UI_PORT,
- * HERMES_UI_HOST, HERMES_UI_ACCESS_CODE.
+ * HERMES_UI_HOST, HERMES_UI_ACCESS_CODE, HERMES_UI_TLS, HERMES_UI_TLS_CERT,
+ * HERMES_UI_TLS_KEY.
  */
 
 import http from 'node:http'
@@ -29,11 +32,15 @@ import tls from 'node:tls'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, execSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public')
+
+// Cache-busting token for static assets. It changes on every restart so fresh
+// code is fetched without requiring users to hard-refresh the browser.
+const BUILD_TS = Date.now()
 
 // ── args ────────────────────────────────────────────────────────────────────
 function parseArgs(argv) {
@@ -59,6 +66,38 @@ let TOKEN = args.token || process.env.HERMES_SESSION_TOKEN || ''
 const SPAWN = has('spawn') || process.env.HERMES_UI_SPAWN === '1'
 const OPEN = has('open')
 const DEV = has('dev')
+
+// TLS options (needed for microphone / voice input on non-loopback origins)
+const TLS_ENABLED = has('tls') || process.env.HERMES_UI_TLS === '1'
+const TLS_CERT = args['tls-cert'] || process.env.HERMES_UI_TLS_CERT
+const TLS_KEY = args['tls-key'] || process.env.HERMES_UI_TLS_KEY
+const CERT_DIR = path.resolve(__dirname, '..', '.certs')
+const DEFAULT_CERT = path.join(CERT_DIR, 'lcars-cert.pem')
+const DEFAULT_KEY = path.join(CERT_DIR, 'lcars-key.pem')
+
+function ensureTls() {
+  if (!TLS_ENABLED) return null
+  if (TLS_CERT && TLS_KEY) {
+    try {
+      return { cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }
+    } catch (e) {
+      log(C.red(`cannot read TLS certificate: ${e.message}`))
+      return null
+    }
+  }
+  try {
+    fs.mkdirSync(CERT_DIR, { recursive: true })
+    execSync(
+      `openssl req -x509 -newkey rsa:2048 -keyout "${DEFAULT_KEY}" -out "${DEFAULT_CERT}" -days 365 -nodes -subj "/CN=lcars"`,
+      { stdio: 'ignore' },
+    )
+    return { cert: fs.readFileSync(DEFAULT_CERT), key: fs.readFileSync(DEFAULT_KEY) }
+  } catch (e) {
+    log(C.red(`cannot generate self-signed certificate: ${e.message}`))
+    log(C.dim('  install openssl or provide --tls-cert / --tls-key'))
+    return null
+  }
+}
 
 // ── access gate ─────────────────────────────────────────────────────────────
 // The bridge holds the backend credential, so anyone who can reach its port can
@@ -233,7 +272,11 @@ function serveStatic(req, res) {
     const headers = { 'content-type': MIME[ext] || 'application/octet-stream' }
     if (DEV || ext === '.html') headers['cache-control'] = 'no-store'
     else headers['cache-control'] = 'public, max-age=3600'
-    const body = ext === '.html' ? injectBootstrap(data) : data
+    const body = ext === '.html'
+      ? injectBootstrap(data)
+      : (ext === '.js' || ext === '.mjs')
+        ? data.toString().replace(/(from\s+|import\s+)['"](\.\/[^'"]+)['"]/g, `$1'$2?v=${BUILD_TS}'`)
+        : data
     res.writeHead(200, headers).end(body)
   })
 }
@@ -242,6 +285,7 @@ function injectBootstrap(html) {
   const cfg = JSON.stringify({ backend: backendOrigin, managed: Boolean(child) })
   return html
     .toString()
+    .replace(/\b(href|src)=['"](\/[^'"]+)['"]/g, `$1="$2?v=${BUILD_TS}"`)
     .replace('</head>', `<script>window.__HERMES_UI__=${cfg};</script>\n</head>`)
 }
 
@@ -312,7 +356,9 @@ function proxyUpgrade(req, clientSocket, head) {
 }
 
 // ── server ──────────────────────────────────────────────────────────────────
-const server = http.createServer((req, res) => {
+let server = null
+
+function handleRequest(req, res) {
   if (req.url === '/__ui/health') {
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
@@ -328,8 +374,9 @@ const server = http.createServer((req, res) => {
   if (req.url.startsWith('/api/') || req.url === '/api') return proxyRest(req, res)
   if (req.url.startsWith('/assets/') || req.url.startsWith('/dashboard-plugins/')) return proxyRest(req, res)
   serveStatic(req, res)
-})
-server.on('upgrade', (req, socket, head) => {
+}
+
+function handleUpgrade(req, socket, head) {
   if (!authOk(req)) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n'
       + 'www-authenticate: Basic realm="LCARS Operator Console", charset="UTF-8"\r\n'
@@ -339,10 +386,10 @@ server.on('upgrade', (req, socket, head) => {
   }
   if (req.url.startsWith('/api/') || req.url.startsWith('/assets/')) proxyUpgrade(req, socket, head)
   else socket.destroy()
-})
+}
 
 function shutdown(code = 0) {
-  try { server.close() } catch {}
+  try { server?.close() } catch {}
   if (child) { try { child.kill('SIGTERM') } catch {} }
   process.exit(code)
 }
@@ -384,17 +431,23 @@ async function main() {
   // listener is dual-stack: hosts whose name resolves to an IPv6 address (a
   // common LAN/Tailscale case) can reach it too. Falls back to IPv4-only when
   // the host has no IPv6 stack.
+  const tlsCreds = ensureTls()
+  server = tlsCreds ? https.createServer(tlsCreds, handleRequest) : http.createServer(handleRequest)
+  server.on('upgrade', handleUpgrade)
+  const scheme = tlsCreds ? 'https' : 'http'
+
   const wildcard = HOST === '0.0.0.0'
   const onListening = () => {
     const shown = wildcard || HOST === '::' ? '<this-host>' : HOST
-    log(`LCARS interface at ${C.amber(`http://${shown}:${PORT}`)}`)
+    log(`LCARS interface at ${C.amber(`${scheme}://${shown}:${PORT}`)}`)
+    if (tlsCreds && !TLS_CERT) log(C.dim('using a self-signed certificate; browsers will show a warning'))
     if (ACCESS_CODE) {
       log(`access code ${C.green(ACCESS_CODE)}${ACCESS_GENERATED ? C.dim(' (generated this run)') : ''} — any username, this as the password`)
       if (!LOOPBACK_BIND) log(C.dim('reachable on the network; keep this code private'))
     } else if (!LOOPBACK_BIND) {
       log(C.red('WARNING: bound to a non-loopback host with no access code'))
     }
-    if (OPEN) openBrowser(`http://${HOST}:${PORT}`)
+    if (OPEN) openBrowser(`${scheme}://${HOST}:${PORT}`)
   }
   const onListenError = (err) => {
     if (wildcard && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL' || err.code === 'EINVAL')) {
