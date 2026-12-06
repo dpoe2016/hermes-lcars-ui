@@ -380,8 +380,13 @@ async function main() {
   } else {
     log(`backend ${C.green('online')} ${C.dim(backendOrigin)}${TOKEN ? '' : C.dim(' (no token configured)')}`)
   }
-  server.listen(PORT, HOST, () => {
-    const shown = HOST === '0.0.0.0' || HOST === '::' ? '<this-host>' : HOST
+  // A wildcard IPv4 bind (`0.0.0.0`) is widened to the IPv6 wildcard so the
+  // listener is dual-stack: hosts whose name resolves to an IPv6 address (a
+  // common LAN/Tailscale case) can reach it too. Falls back to IPv4-only when
+  // the host has no IPv6 stack.
+  const wildcard = HOST === '0.0.0.0'
+  const onListening = () => {
+    const shown = wildcard || HOST === '::' ? '<this-host>' : HOST
     log(`LCARS interface at ${C.amber(`http://${shown}:${PORT}`)}`)
     if (ACCESS_CODE) {
       log(`access code ${C.green(ACCESS_CODE)}${ACCESS_GENERATED ? C.dim(' (generated this run)') : ''} — any username, this as the password`)
@@ -390,7 +395,18 @@ async function main() {
       log(C.red('WARNING: bound to a non-loopback host with no access code'))
     }
     if (OPEN) openBrowser(`http://${HOST}:${PORT}`)
-  })
+  }
+  const onListenError = (err) => {
+    if (wildcard && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL' || err.code === 'EINVAL')) {
+      log(C.dim('IPv6 stack unavailable; binding IPv4 only'))
+      server.listen(PORT, '0.0.0.0', onListening)
+    } else {
+      log(C.red(`cannot bind ${HOST}:${PORT}: ${err.message}`))
+      process.exit(1)
+    }
+  }
+  server.once('error', onListenError)
+  server.listen(PORT, wildcard ? '::' : HOST, onListening)
 }
 
 function openBrowser(url) {

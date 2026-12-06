@@ -1,0 +1,74 @@
+# AGENTS.md
+
+Operator console (Star Trek LCARS UI) for the Hermes agent gateway. **Zero runtime
+dependencies, no bundler, no build step** — plain browser ES modules + one Node bridge.
+Keeping it dependency-free is a project rule, not a suggestion: do not add npm packages,
+a framework, or a bundler.
+
+## Commands
+
+```bash
+npm start        # bridge, attach to an existing Hermes dashboard (:9119)
+npm run spawn    # bridge + auto-launch `hermes dashboard` (requires `hermes` on PATH)
+npm run dev      # same as start but disables static caching
+npm run check    # syntax-check every module
+npm test         # check + bridge smoke test (no Hermes/network needed)
+node scripts/check-syntax.mjs          # run check alone
+node scripts/smoke.mjs                 # run smoke alone
+node scripts/screenshot.mjs <url> <out.png> [w] [h] [waitMs]
+```
+
+CI (`.github/workflows/ci.yml`) runs the two node scripts directly on Node 20. There is
+no linter/formatter/config beyond `.editorconfig` (2-space indent, LF, final newline).
+
+Gotcha: `check-syntax.mjs` only scans `public/js/` and `server/` — files under `scripts/`
+are **not** syntax-checked.
+
+## LAN access (bind host)
+
+The bridge binds `127.0.0.1` by default, so it is **not** reachable from the local
+network until you bind a non-loopback host:
+
+```bash
+node server/bridge.mjs --host 0.0.0.0 --port 4173
+# or: HERMES_UI_HOST=0.0.0.0 npm start
+```
+
+A non-loopback bind **auto-requires an access code** (`--access-code` /
+`HERMES_UI_ACCESS_CODE`); if omitted one is generated and printed at startup. It gates
+every request with HTTP Basic (any username, code as password) plus an `HttpOnly`
+`lcars_gate` cookie that the same-origin WebSocket upgrade sends automatically. A
+wildcard `--host 0.0.0.0` is widened to dual-stack (`::`) so IPv6/hostname clients are
+reachable too; if you change the bind/gate logic, keep that WebSocket path working — see
+`authOk` in `server/bridge.mjs:91`. `/__ui/health` is handled **before** `authOk`, so it
+stays reachable without the code (the smoke test relies on this).
+
+## Architecture
+
+- `server/bridge.mjs` — dependency-free static server + proxy. Serves `public/`, proxies
+  REST `/api/*` (adds `X-Hermes-Session-Token`) and tunnels the `/api/ws` WebSocket
+  (appends `?token=`). The browser **never sees the token**. It also injects
+  `window.__HERMES_UI__` into served HTML via `injectBootstrap` (`server/bridge.mjs:241`),
+  which `public/js/app.js:13` reads to decide bridge ("managed") vs direct mode.
+- `public/js/app.js` — all views/state/event handling (single large file).
+- `public/js/rpc.js` — `GatewayClient`: JSON-RPC 2.0 over `/api/ws`, reconnect w/
+  exponential backoff, `gateway.ping` heartbeat.
+- `public/js/util.js` — DOM (`h`), escape, minimal markdown, stardate helpers.
+- `public/js/demo.js` — synthetic data for offline `?demo=1`.
+- `public/js/package.json` exists only to mark the directory as ESM (`{"type":"module"}`);
+  the files are served raw to the browser.
+
+The WS tunnel rewrites `Host`/`Origin` to the backend authority (its DNS-rebinding guard
+requires Origin to match Host) and appends `?token=` for the loopback upgrade gate.
+
+## Conventions
+
+- Match LCARS tokens/classes in `public/styles/lcars.css` (`.nav`, `.panel`, `.btn`,
+  `.card`) instead of ad-hoc styles.
+- When adding data-driven UI, also update `public/js/demo.js` so `?demo=1` and the
+  README screenshots keep working offline.
+- Never expose the dashboard session token to the browser; it stays in the bridge.
+- Node ≥ 18. `screenshot.mjs` needs Chrome; its lookup is macOS-centric, so on Linux set
+  `CHROME_PATH`.
+- Branch from `main`, run `npm test` (must pass), open a PR from the template. Commit
+  messages are imperative sentence case with no prefix (e.g. "Fix telemetry meters").
