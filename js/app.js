@@ -1,5 +1,6 @@
 // app.js — HERMES · LCARS Interface
 import { GatewayClient } from './rpc.js'
+import { DEMO } from './demo.js'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -9,6 +10,7 @@ const VER = 'v1.0'
 // ── configuration ───────────────────────────────────────────────────────────
 const boot = window.__HERMES_UI__ || null // injected by the bridge
 const managed = Boolean(boot)
+const demo = new URLSearchParams(location.search).has('demo') || Boolean(window.__HERMES_UI_DEMO__)
 
 const cfg = {
   gateway: localStorage.getItem('hermes.gateway') || (boot ? location.origin : 'http://127.0.0.1:9119'),
@@ -627,7 +629,7 @@ async function loadModels(main) {
   const holder = $('#crew-body')
   if (!holder) return
   try {
-    const res = await gw.request('model.options', {})
+    const res = demo ? { providers: DEMO.providers } : await gw.request('model.options', {})
     const providers = res.providers || []
     holder.innerHTML = ''
     $('#crew-count') && ($('#crew-count').textContent = `${providers.length} providers`)
@@ -742,7 +744,33 @@ window.addEventListener('keydown', (e) => {
 })
 
 setView('comms')
-if (!cfg.gateway && !managed) openConnect()
+if (!cfg.gateway && !managed && !demo) openConnect()
 const initialView = new URLSearchParams(location.search).get('view')
 if (initialView) setView(initialView)
-gw.connect()
+
+if (demo) startDemo()
+else gw.connect()
+
+function startDemo() {
+  document.body.classList.add('demo')
+  state.conn = 'open'
+  paintConnection('open')
+  state.status = DEMO.status
+  state.hermesVersion = DEMO.status.version
+  state.sessions = DEMO.sessions
+  state.sessionId = DEMO.session.runtimeId
+  state.storedId = DEMO.session.storedId
+  state.info = { model: DEMO.session.model }
+  state.messages = DEMO.messages.map((m) => ({ ...m }))
+  state.tools = new Map(DEMO.tools.map((t) => [t.id, { ...t }]))
+  state.usage = DEMO.usage
+  state.feed = DEMO.feed.map((f) => ({ ...f }))
+  state.streaming = false
+  $('#ft-hermes').textContent = DEMO.status.version
+  $('#ft-ver').textContent = `${VER} · demo`
+  $('#rd-vessel').textContent = 'demo'
+  $('#ft-msg').textContent = 'Demo data — synthetic, read-only preview'
+  document.title = 'HERMES · LCARS Interface (demo)'
+  paintSessionChrome()
+  renderView()
+}
