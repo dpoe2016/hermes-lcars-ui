@@ -333,7 +333,9 @@ function injectBootstrap(html) {
   const cfg = JSON.stringify({ backend: backendOrigin, managed: Boolean(child) })
   return html
     .toString()
-    .replace(/\b(href|src)=['"](\/[^'"]+)['"]/g, `$1="$2?v=${BUILD_TS}"`)
+    // Cache-bust local href/src (relative or root-absolute); skip external/data/anchors.
+    .replace(/\b(href|src)=(['"])(?!https?:|\/\/|data:|#|[a-z][a-z0-9+.-]*:)([^'"]+)\2/gi,
+      (m, attr, q, p) => `${attr}=${q}${p}?v=${BUILD_TS}${q}`)
     .replace('</head>', `<script>window.__HERMES_UI__=${cfg};</script>\n</head>`)
 }
 
