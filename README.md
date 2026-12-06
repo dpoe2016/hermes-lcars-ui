@@ -60,7 +60,8 @@ bundles the running code.
   auto-refresh).
 - **Model** — provider and model manifest (`model.options`).
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
-  directories, preview text/images (`/api/files/read`), and download.
+  directories (LCARS breadcrumbs), preview text/images (`/api/files/read`), download,
+  and switch between a **list** and an **icon grid** view.
 - **Attachments** — attach, drag-drop or paste files and images into a turn;
   staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.
 - **Voice** — record the microphone (`MediaRecorder`) and have the backend transcribe it

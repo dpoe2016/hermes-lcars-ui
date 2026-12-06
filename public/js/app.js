@@ -107,6 +107,7 @@ function errMsg(e) {
   filePreview: FilePreview | null
   filesLoaded: boolean
   filesRoot: string | null
+  filesView: 'list' | 'icons'
 }} */
 const state = {
   view: 'comms',
@@ -136,7 +137,9 @@ const state = {
   filePreview: null,
   filesLoaded: false,
   filesRoot: null,
+  filesView: 'list',
 }
+try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -1752,6 +1755,10 @@ function renderFiles(main) {
           h('span', { class: 'panel__tag' }, 'Library'),
           h('div', { class: 'crumbs', id: 'files-crumbs' }),
           h('span', { class: 'panel__spacer' }),
+          h('span', { class: 'seg' },
+            h('button', { class: `seg__btn${state.filesView === 'list' ? ' on' : ''}`, id: 'files-view-list', title: 'List view', onclick: () => setFilesView('list') }, 'List'),
+            h('button', { class: `seg__btn${state.filesView === 'icons' ? ' on' : ''}`, id: 'files-view-icons', title: 'Icon view', onclick: () => setFilesView('icons') }, 'Icons'),
+          ),
         ),
         h('div', { class: 'panel__body' }, h('div', { class: 'filelist', id: 'file-list' }, 'loading…')),
       ),
@@ -1820,13 +1827,30 @@ function paintBreadcrumbs() {
   bar.scrollLeft = bar.scrollWidth
 }
 
+/**
+ * @param {'list' | 'icons'} v
+ */
+function setFilesView(v) {
+  state.filesView = v === 'icons' ? 'icons' : 'list'
+  try { localStorage.setItem('hermes.filesView', state.filesView) } catch { /* private mode */ }
+  const l = $('#files-view-list'); if (l) l.classList.toggle('on', state.filesView === 'list')
+  const ic = $('#files-view-icons'); if (ic) ic.classList.toggle('on', state.filesView === 'icons')
+  renderFileList()
+}
+
 function renderFileList() {
   const list = $('#file-list')
   if (!list) return
   list.textContent = ''
-  if (demo) { list.append(h('div', { class: 'syslog__empty' }, '(demo mode — file library unavailable)')); return }
-  if (!state.filesEntries.length) { list.append(h('div', { class: 'syslog__empty' }, '(empty directory)')); return }
-  for (const e of state.filesEntries) list.append(fileRow(e))
+  if (demo) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(demo mode — file library unavailable)')); return }
+  if (!state.filesEntries.length) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(empty directory)')); return }
+  if (state.filesView === 'icons') {
+    list.className = 'filegrid'
+    for (const e of state.filesEntries) list.append(fileCell(e))
+  } else {
+    list.className = 'filelist'
+    for (const e of state.filesEntries) list.append(fileRow(e))
+  }
 }
 
 /**
@@ -1840,6 +1864,33 @@ function fileRow(e) {
     h('span', { class: 'filerow__name' }, (e.is_directory ? '▸ ' : '') + e.name),
     h('span', { class: 'filerow__size' }, e.is_directory ? 'dir' : humanSize(e.size || 0)),
     h('span', { class: 'filerow__time' }, e.mtime ? relTime(e.mtime) : ''),
+  )
+}
+
+const SVG_DIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+const SVG_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 18l5-5 3 3 3-3 4 4"/></svg>'
+const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>'
+
+/**
+ * @param {FsEntry} e
+ * @returns {string}
+ */
+function fileIconSvg(e) {
+  if (e.is_directory) return SVG_DIR
+  if ((e.mime_type || '').startsWith('image/')) return SVG_IMG
+  return SVG_FILE
+}
+
+/**
+ * @param {FsEntry} e
+ * @returns {HTMLElement}
+ */
+function fileCell(e) {
+  const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+  const sel = state.filePreview && state.filePreview.path === e.path
+  return h('button', { class: `filecell filecell--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
+    h('span', { class: 'filecell__icon', html: fileIconSvg(e) }),
+    h('span', { class: 'filecell__name' }, e.name),
   )
 }
 
