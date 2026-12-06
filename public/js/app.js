@@ -1142,7 +1142,7 @@ function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId |
 function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
 
 function composer() {
-  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter newline · Attach library · drop/paste files)' }))
+  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter newline · Library/Device attach · drop/paste files)' }))
   try { ta.value = localStorage.getItem(draftKey()) || '' } catch { /* private mode */ }
   autoGrow(ta)
   /** @type {ReturnType<typeof setTimeout> | 0} */
@@ -1176,6 +1176,10 @@ function composer() {
   })
 
   const hasVoice = canRecordVoice()
+  // Local device picker (iPad photo/files, desktop files). The sheet itself is
+  // OS-rendered and cannot be styled; the trigger button is LCARS.
+  const devicePicker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-device', type: 'file', multiple: '', style: 'display:none' }))
+  devicePicker.addEventListener('change', () => { attachFiles(devicePicker.files); devicePicker.value = '' })
 
   const el = h('div', { class: 'composer' },
     h('div', { class: 'composer__field' },
@@ -1183,11 +1187,13 @@ function composer() {
       ta,
     ),
     h('div', { class: 'composer__actions' },
-      h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach from library', onclick: openFilePicker }, 'Attach'),
+      h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
+      h('button', { class: 'btn btn--ghost', id: 'btn-device', title: 'Attach from this device', onclick: () => devicePicker.click() }, 'Device'),
       hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),
+    devicePicker,
   )
   el.addEventListener('dragover', (/** @type {DragEvent} */ e) => { e.preventDefault(); el.classList.add('drag') })
   el.addEventListener('dragleave', (/** @type {DragEvent} */ e) => { if (!el.contains(/** @type {Node} */(e.relatedTarget))) el.classList.remove('drag') })
