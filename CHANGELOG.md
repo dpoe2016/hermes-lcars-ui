@@ -6,6 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [undefined] - 2026-12-06
+
+### Changed
+
+- Land the version bump as a pull request (#12)
+- Bump versions automatically on merge (major/minor/build) (#11)
+- Prepare npm publish (#9)
+
+### Fixed
+
+- Guard the chat against re-sent stream deltas (#13)
+- Use the profile display name for message senders (#10)
+
 ## [1.1.0] - 2026-12-06
 
 ### Added
@@ -93,6 +106,7 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/vundefined...HEAD
+[undefined]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/vundefined
 [1.1.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/v1.0.0
