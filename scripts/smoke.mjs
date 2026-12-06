@@ -16,14 +16,14 @@ const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), 
   stdio: 'ignore',
 })
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms))
 let failures = 0
-const check = (name, ok, detail = '') => {
+const check = (/** @type {string} */ name, /** @type {boolean} */ ok, detail = '') => {
   console.log(`${ok ? '  ok  ' : ' FAIL '}${name}${detail ? ' — ' + detail : ''}`)
   if (!ok) failures++
 }
 
-async function get(pathname) {
+async function get(/** @type {string} */ pathname) {
   const res = await fetch(base + pathname)
   return { status: res.status, type: res.headers.get('content-type') || '', body: await res.text() }
 }
@@ -55,7 +55,7 @@ try {
 
   const missing = await get('/does-not-exist')
   check('unknown path falls back to SPA', missing.status === 200 && missing.body.includes('LCARS'))
-} catch (err) {
+} catch (/** @type {any} */ err) {
   console.error('smoke error:', err.message)
   failures++
 } finally {

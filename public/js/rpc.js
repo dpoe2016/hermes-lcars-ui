@@ -7,23 +7,49 @@
 const DEFAULT_TIMEOUT = 180_000
 const HEARTBEAT_MS = 15_000
 
+/**
+ * @typedef {object} GatewayClientOptions
+ * @property {string} url
+ * @property {(state: string, detail?: any) => void} [onState]
+ * @property {(type: string, payload: any, params: any) => void} [onEvent]
+ * @property {(method: string, params: any, id: string | number) => void} [onRequest]
+ * @property {(kind: string, detail: any) => void} [onLog]
+ */
+
+/**
+ * @typedef {object} Pending
+ * @property {(value: any) => void} resolve
+ * @property {(reason: any) => void} reject
+ * @property {ReturnType<typeof setTimeout>} timer
+ */
+
 export class GatewayClient {
+  /**
+   * @param {GatewayClientOptions} options
+   */
   constructor({ url, onState, onEvent, onRequest, onLog }) {
     this.url = url
     this.onState = onState || (() => {})
     this.onEvent = onEvent || (() => {})
     this.onRequest = onRequest || (() => {})
     this.onLog = onLog || (() => {})
+    /** @type {WebSocket | null} */
     this.ws = null
     this.seq = 0
+    /** @type {Map<string | number, Pending>} */
     this.pending = new Map()
     this.state = 'idle'
     this.attempt = 0
     this.shouldReconnect = true
+    /** @type {ReturnType<typeof setInterval> | null} */
     this.heartbeat = null
     this.capabilities = {}
   }
 
+  /**
+   * @param {string} s
+   * @param {any} [detail]
+   */
   setState(s, detail) {
     this.state = s
     this.onState(s, detail)
@@ -36,13 +62,14 @@ export class GatewayClient {
 
   disconnect() {
     this.shouldReconnect = false
-    clearInterval(this.heartbeat)
+    if (this.heartbeat) clearInterval(this.heartbeat)
     try { this.ws?.close() } catch {}
     this.setState('closed')
   }
 
   _open() {
     this.setState('connecting')
+    /** @type {WebSocket} */
     let ws
     try {
       ws = new WebSocket(this.url)
@@ -55,7 +82,7 @@ export class GatewayClient {
     ws.onopen = () => {
       this.attempt = 0
       this.setState('open')
-      clearInterval(this.heartbeat)
+      if (this.heartbeat) clearInterval(this.heartbeat)
       this.heartbeat = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           try { ws.send(JSON.stringify({ jsonrpc: '2.0', id: `ping-${++this.seq}`, method: 'gateway.ping', params: {} })) } catch {}
@@ -65,7 +92,7 @@ export class GatewayClient {
     ws.onmessage = (ev) => this._onFrame(ev.data)
     ws.onerror = () => {}
     ws.onclose = (ev) => {
-      clearInterval(this.heartbeat)
+      if (this.heartbeat) clearInterval(this.heartbeat)
       for (const [, p] of this.pending) p.reject({ code: -32000, message: `gateway ${ev.code} ${ev.reason || 'closed'}` })
       this.pending.clear()
       if (this.shouldReconnect) this._scheduleReconnect(ev.code)
@@ -73,6 +100,9 @@ export class GatewayClient {
     }
   }
 
+  /**
+   * @param {number} [code]
+   */
   _scheduleReconnect(code) {
     if (!this.shouldReconnect) return
     this.attempt += 1
@@ -81,6 +111,9 @@ export class GatewayClient {
     setTimeout(() => this.shouldReconnect && this._open(), delay)
   }
 
+  /**
+   * @param {string} data
+   */
   _onFrame(data) {
     let msg
     try { msg = JSON.parse(data) } catch { this.onLog('protocol_error', String(data).slice(0, 200)); return }
@@ -111,15 +144,30 @@ export class GatewayClient {
   }
 
   /** Answer a server→client request. */
+  /**
+   * @param {string | number} id
+   * @param {any} [result]
+   */
   respond(id, result) {
     try { this.ws?.send(JSON.stringify({ jsonrpc: '2.0', id, result: result ?? {} })) } catch {}
   }
 
   /** Decline a server→client request (e.g. an unhandled method) so the backend settles it at once. */
+  /**
+   * @param {string | number} id
+   * @param {number} code
+   * @param {string} message
+   */
   respondError(id, code, message) {
     try { this.ws?.send(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } })) } catch {}
   }
 
+  /**
+   * @param {string} method
+   * @param {Record<string, any>} [params]
+   * @param {number} [timeout]
+   * @returns {Promise<any>}
+   */
   request(method, params = {}, timeout = DEFAULT_TIMEOUT) {
     return new Promise((resolve, reject) => {
       if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {

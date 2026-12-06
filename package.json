@@ -11,8 +11,8 @@
     "start": "node server/bridge.mjs",
     "dev": "node server/bridge.mjs --dev",
     "spawn": "node server/bridge.mjs --spawn",
-    "check": "node scripts/check-syntax.mjs",
-    "test": "node scripts/check-syntax.mjs && node scripts/smoke.mjs"
+    "check": "node scripts/check-syntax.mjs && tsc --noEmit",
+    "test": "node scripts/check-syntax.mjs && tsc --noEmit && node scripts/smoke.mjs"
   },
   "keywords": [
     "hermes",
@@ -34,5 +34,9 @@
   "homepage": "https://github.com/dpoe2016/hermes-lcars-ui#readme",
   "bugs": {
     "url": "https://github.com/dpoe2016/hermes-lcars-ui/issues"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

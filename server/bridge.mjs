@@ -43,7 +43,13 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public')
 const BUILD_TS = Date.now()
 
 // ── args ────────────────────────────────────────────────────────────────────
+/**
+ * @typedef {Record<string, any> & { flags: Set<string> }} ParsedArgs
+ * @param {string[]} argv
+ * @returns {ParsedArgs}
+ */
 function parseArgs(argv) {
+  /** @type {ParsedArgs} */
   const out = { flags: new Set() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -57,7 +63,7 @@ function parseArgs(argv) {
   return out
 }
 const args = parseArgs(process.argv.slice(2))
-const has = (k) => k in args || args.flags.has(k)
+const has = (/** @type {string} */ k) => k in args || args.flags.has(k)
 
 const PORT = Number(args.port || process.env.HERMES_UI_PORT || 4173)
 const HOST = args.host || process.env.HERMES_UI_HOST || '127.0.0.1'
@@ -80,7 +86,7 @@ function ensureTls() {
   if (TLS_CERT && TLS_KEY) {
     try {
       return { cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       log(C.red(`cannot read TLS certificate: ${e.message}`))
       return null
     }
@@ -92,7 +98,7 @@ function ensureTls() {
       { stdio: 'ignore' },
     )
     return { cert: fs.readFileSync(DEFAULT_CERT), key: fs.readFileSync(DEFAULT_KEY) }
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     log(C.red(`cannot generate self-signed certificate: ${e.message}`))
     log(C.dim('  install openssl or provide --tls-cert / --tls-key'))
     return null
@@ -114,12 +120,22 @@ const COOKIE_VALUE = ACCESS_CODE
   ? crypto.createHmac('sha256', crypto.randomBytes(32)).update(ACCESS_CODE).digest('base64url')
   : ''
 
+/**
+ * @param {string | Buffer} a
+ * @param {string | Buffer} b
+ */
 function safeEqual(a, b) {
   const ab = Buffer.from(String(a))
   const bb = Buffer.from(String(b))
   return ab.length > 0 && ab.length === bb.length && crypto.timingSafeEqual(ab, bb)
 }
+
+/**
+ * @param {string | string[] | undefined} header
+ * @returns {Record<string, string>}
+ */
 function parseCookies(header) {
+  /** @type {Record<string, string>} */
   const out = {}
   for (const part of String(header || '').split(';')) {
     const i = part.indexOf('=')
@@ -127,6 +143,10 @@ function parseCookies(header) {
   }
   return out
 }
+
+/**
+ * @param {http.IncomingMessage} req
+ */
 function authOk(req) {
   if (!ACCESS_CODE) return true
   if (safeEqual(parseCookies(req.headers.cookie)[COOKIE_NAME], COOKIE_VALUE)) return true
@@ -140,7 +160,16 @@ function authOk(req) {
 }
 const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console", charset="UTF-8"', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
 
-let backendUrl, backendIsTls, backendPort, backendHost, backendOrigin
+/** @type {URL} */
+let backendUrl
+let backendIsTls = false
+let backendPort = 0
+let backendHost = ''
+let backendOrigin = ''
+
+/**
+ * @param {string} urlStr
+ */
 function configureBackend(urlStr) {
   backendUrl = new URL(urlStr)
   backendIsTls = backendUrl.protocol === 'https:'
@@ -152,14 +181,15 @@ configureBackend(BACKEND)
 
 // ── logging ─────────────────────────────────────────────────────────────────
 const C = {
-  amber: (s) => `\x1b[38;5;214m${s}\x1b[0m`,
-  dim: (s) => `\x1b[2m${s}\x1b[0m`,
-  red: (s) => `\x1b[31m${s}\x1b[0m`,
-  green: (s) => `\x1b[32m${s}\x1b[0m`,
+  amber: (/** @type {string} */ s) => `\x1b[38;5;214m${s}\x1b[0m`,
+  dim: (/** @type {string} */ s) => `\x1b[2m${s}\x1b[0m`,
+  red: (/** @type {string} */ s) => `\x1b[31m${s}\x1b[0m`,
+  green: (/** @type {string} */ s) => `\x1b[32m${s}\x1b[0m`,
 }
-const log = (...a) => console.log(C.amber('◤ LCARS'), ...a)
+const log = (/** @type {any[]} */ ...a) => console.log(C.amber('◤ LCARS'), ...a)
 
 // ── managed backend (--spawn) ───────────────────────────────────────────────
+/** @type {import('node:child_process').ChildProcess | null} */
 let child = null
 function spawnBackend() {
   if (!TOKEN) TOKEN = crypto.randomBytes(24).toString('base64url')
@@ -170,8 +200,8 @@ function spawnBackend() {
     ['dashboard', '--skip-build', '--no-open', '--port', String(bPort)],
     { env: { ...process.env, HERMES_DASHBOARD_SESSION_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'] },
   )
-  child.stdout.on('data', (d) => process.stdout.write(C.dim('[hermes] ') + d))
-  child.stderr.on('data', (d) => process.stderr.write(C.dim('[hermes] ') + d))
+  child.stdout?.on('data', (d) => process.stdout.write(C.dim('[hermes] ') + d))
+  child.stderr?.on('data', (d) => process.stderr.write(C.dim('[hermes] ') + d))
   child.on('exit', (code) => {
     log(C.red(`backend exited (${code}); shutting down`))
     shutdown(1)
@@ -182,7 +212,7 @@ function backendReachable() {
   return new Promise((resolve) => {
     const req = (backendIsTls ? https : http).request(
       { host: backendHost, port: backendPort, path: '/api/status', method: 'GET', timeout: 1500 },
-      (res) => { res.resume(); resolve(res.statusCode < 500) },
+      (res) => { res.resume(); resolve((res.statusCode || 999) < 500) },
     )
     req.on('error', () => resolve(false))
     req.on('timeout', () => { req.destroy(); resolve(false) })
@@ -203,7 +233,7 @@ function probeBackend() {
         res.on('end', () => {
           let status = null
           try { status = JSON.parse(body) } catch {}
-          resolve({ reachable: res.statusCode < 500, authRequired: Boolean(status && status.auth_required) })
+          resolve({ reachable: (res.statusCode || 999) < 500, authRequired: Boolean(status && status.auth_required) })
         })
       },
     )
@@ -213,6 +243,9 @@ function probeBackend() {
   })
 }
 
+/**
+ * @param {number} port
+ */
 function portFree(port) {
   return new Promise((resolve) => {
     const srv = net.createServer()
@@ -222,11 +255,17 @@ function portFree(port) {
   })
 }
 
+/**
+ * @param {number} start
+ */
 async function findFreePort(start) {
   for (let p = start; p < start + 50; p++) if (await portFree(p)) return p
   return start
 }
 
+/**
+ * @param {number} [deadlineMs]
+ */
 async function waitForBackend(deadlineMs = 30000) {
   const start = Date.now()
   while (Date.now() - start < deadlineMs) {
@@ -251,8 +290,12 @@ const MIME = {
   '.ico': 'image/x-icon',
 }
 
+/**
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
 function serveStatic(req, res) {
-  let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  let urlPath = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname)
   if (urlPath === '/') urlPath = '/index.html'
   const filePath = path.join(PUBLIC_DIR, path.normalize(urlPath))
   if (!filePath.startsWith(PUBLIC_DIR)) {
@@ -269,7 +312,8 @@ function serveStatic(req, res) {
       return
     }
     const ext = path.extname(filePath).toLowerCase()
-    const headers = { 'content-type': MIME[ext] || 'application/octet-stream' }
+    /** @type {Record<string, string>} */
+    const headers = { 'content-type': MIME[/** @type {keyof typeof MIME} */(ext)] || 'application/octet-stream' }
     if (DEV || ext === '.html') headers['cache-control'] = 'no-store'
     else headers['cache-control'] = 'public, max-age=3600'
     const body = ext === '.html'
@@ -281,6 +325,9 @@ function serveStatic(req, res) {
   })
 }
 
+/**
+ * @param {Buffer} html
+ */
 function injectBootstrap(html) {
   const cfg = JSON.stringify({ backend: backendOrigin, managed: Boolean(child) })
   return html
@@ -290,8 +337,13 @@ function injectBootstrap(html) {
 }
 
 // ── REST proxy ──────────────────────────────────────────────────────────────
+/**
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
 function proxyRest(req, res) {
-  const target = new URL(req.url, backendOrigin)
+  const target = new URL(req.url || '/', backendOrigin)
+  /** @type {Record<string, string | string[] | undefined>} */
   const headers = { ...req.headers }
   delete headers.host
   headers.host = backendUrl.host
@@ -302,6 +354,7 @@ function proxyRest(req, res) {
   const proxyReq = (backendIsTls ? https : http).request(
     { host: backendHost, port: backendPort, path: target.pathname + target.search, method: req.method, headers },
     (proxyRes) => {
+      /** @type {Record<string, string | string[] | undefined>} */
       const outHeaders = { ...proxyRes.headers }
       delete outHeaders['content-security-policy']
       res.writeHead(proxyRes.statusCode || 502, outHeaders)
@@ -316,14 +369,20 @@ function proxyRest(req, res) {
 }
 
 // ── WebSocket tunnel ────────────────────────────────────────────────────────
+/**
+ * @param {http.IncomingMessage} req
+ * @param {import('node:stream').Duplex} clientSocket
+ * @param {Buffer} head
+ */
 function proxyUpgrade(req, clientSocket, head) {
   // Append the session token so the backend's loopback upgrade gate admits us.
-  const u = new URL(req.url, backendOrigin)
+  const u = new URL(req.url || '/', backendOrigin)
   if (TOKEN) u.searchParams.set('token', TOKEN)
   const wirePath = u.pathname + '?' + u.searchParams.toString()
 
   // Rewrite Host/Origin to the backend's own authority: the backend's DNS-rebinding
   // guard requires the Origin authority to match the dialed Host.
+  /** @type {Record<string, string | string[] | undefined>} */
   const headers = { ...req.headers }
   headers.host = backendUrl.host
   if (req.headers.origin) headers.origin = backendOrigin
@@ -336,16 +395,16 @@ function proxyUpgrade(req, clientSocket, head) {
   }
   const raw = Buffer.from(headerLines.join('\r\n') + '\r\n\r\n')
 
-  const netSock = (backendIsTls ? tls : net).connect(
-    { host: backendHost, port: backendPort, ...(backendIsTls ? { servername: backendHost } : {}) },
-    () => {
-      netSock.write(raw)
-      if (head && head.length) netSock.write(head)
-      netSock.pipe(clientSocket)
-      clientSocket.pipe(netSock)
-    },
-  )
-  const bail = (err) => {
+  const onConnect = () => {
+    netSock.write(raw)
+    if (head && head.length) netSock.write(head)
+    netSock.pipe(clientSocket)
+    clientSocket.pipe(netSock)
+  }
+  const netSock = backendIsTls
+    ? tls.connect({ host: backendHost, port: backendPort, servername: backendHost }, onConnect)
+    : net.connect({ host: backendHost, port: backendPort }, onConnect)
+  const bail = (/** @type {Error} */ err) => {
     log(C.red('ws tunnel error: ') + String(err && err.message))
     try { clientSocket.destroy() } catch {}
     try { netSock.destroy() } catch {}
@@ -356,8 +415,13 @@ function proxyUpgrade(req, clientSocket, head) {
 }
 
 // ── server ──────────────────────────────────────────────────────────────────
+/** @type {http.Server | https.Server | null} */
 let server = null
 
+/**
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
 function handleRequest(req, res) {
   if (req.url === '/__ui/health') {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -371,11 +435,16 @@ function handleRequest(req, res) {
   if (ACCESS_CODE) {
     res.setHeader('set-cookie', `${COOKIE_NAME}=${COOKIE_VALUE}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)
   }
-  if (req.url.startsWith('/api/') || req.url === '/api') return proxyRest(req, res)
-  if (req.url.startsWith('/assets/') || req.url.startsWith('/dashboard-plugins/')) return proxyRest(req, res)
+  if (req.url?.startsWith('/api/') || req.url === '/api') return proxyRest(req, res)
+  if (req.url?.startsWith('/assets/') || req.url?.startsWith('/dashboard-plugins/')) return proxyRest(req, res)
   serveStatic(req, res)
 }
 
+/**
+ * @param {http.IncomingMessage} req
+ * @param {import('node:stream').Duplex} socket
+ * @param {Buffer} head
+ */
 function handleUpgrade(req, socket, head) {
   if (!authOk(req)) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n'
@@ -384,10 +453,13 @@ function handleUpgrade(req, socket, head) {
     socket.destroy()
     return
   }
-  if (req.url.startsWith('/api/') || req.url.startsWith('/assets/')) proxyUpgrade(req, socket, head)
+  if (req.url?.startsWith('/api/') || req.url?.startsWith('/assets/')) proxyUpgrade(req, socket, head)
   else socket.destroy()
 }
 
+/**
+ * @param {number} [code]
+ */
 function shutdown(code = 0) {
   try { server?.close() } catch {}
   if (child) { try { child.kill('SIGTERM') } catch {} }
@@ -449,10 +521,10 @@ async function main() {
     }
     if (OPEN) openBrowser(`${scheme}://${HOST}:${PORT}`)
   }
-  const onListenError = (err) => {
+  const onListenError = (/** @type {NodeJS.ErrnoException} */ err) => {
     if (wildcard && (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL' || err.code === 'EINVAL')) {
       log(C.dim('IPv6 stack unavailable; binding IPv4 only'))
-      server.listen(PORT, '0.0.0.0', onListening)
+      server?.listen(PORT, '0.0.0.0', onListening)
     } else {
       log(C.red(`cannot bind ${HOST}:${PORT}: ${err.message}`))
       process.exit(1)
@@ -462,6 +534,9 @@ async function main() {
   server.listen(PORT, wildcard ? '::' : HOST, onListening)
 }
 
+/**
+ * @param {string} url
+ */
 function openBrowser(url) {
   const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open'
   try { spawn(cmd, [url], { stdio: 'ignore', detached: true }).unref() } catch {}

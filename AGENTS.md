@@ -2,8 +2,9 @@
 
 Operator console (Star Trek LCARS UI) for the Hermes agent gateway. **Zero runtime
 dependencies, no bundler, no build step** — plain browser ES modules + one Node bridge.
-Keeping it dependency-free is a project rule, not a suggestion: do not add npm packages,
-a framework, or a bundler.
+Keeping it dependency-free is a project rule, not a suggestion: do not add runtime npm
+packages, a framework, or a bundler. TypeScript is used only as a dev-time type checker
+(`tsc --noEmit`) over JSDoc-annotated JavaScript; it never compiles or bundles the code.
 
 ## Commands
 
@@ -11,9 +12,9 @@ a framework, or a bundler.
 npm start        # bridge, attach to an existing Hermes dashboard (:9119)
 npm run spawn    # bridge + auto-launch `hermes dashboard` (requires `hermes` on PATH)
 npm run dev      # same as start but disables static caching
-npm run check    # syntax-check every module
+npm run check    # syntax-check every module + TypeScript check (JSDoc, no emit)
 npm test         # check + bridge smoke test (no Hermes/network needed)
-node scripts/check-syntax.mjs          # run check alone
+node scripts/check-syntax.mjs          # run syntax check alone
 node scripts/smoke.mjs                 # run smoke alone
 node scripts/screenshot.mjs <url> <out.png> [w] [h] [waitMs]
 ```
@@ -22,7 +23,9 @@ CI (`.github/workflows/ci.yml`) runs the two node scripts directly on Node 20. T
 no linter/formatter/config beyond `.editorconfig` (2-space indent, LF, final newline).
 
 Gotcha: `check-syntax.mjs` only scans `public/js/` and `server/` — files under `scripts/`
-are **not** syntax-checked.
+are **not** syntax-checked, but they are still checked by TypeScript (`npm run check`).
+TypeScript (`tsconfig.json`) covers `public/js`, `server`, and `scripts` with `checkJs`
+and `noEmit`; it validates JSDoc types without compiling the code.
 
 ## LAN access (bind host)
 

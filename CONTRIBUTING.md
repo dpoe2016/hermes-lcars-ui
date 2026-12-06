@@ -26,7 +26,7 @@ npm start
 Useful scripts:
 
 ```bash
-npm run check   # syntax-check every module
+npm run check   # syntax-check every module + TypeScript type check (JSDoc, no emit)
 npm test        # check + bridge smoke test
 node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
 ```
@@ -34,7 +34,9 @@ node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
 ## Guidelines
 
 - **Keep it dependency-free.** The whole point of this project is a tiny, auditable
-  surface. Avoid adding npm packages or a bundler; prefer a small ES module.
+  surface. Avoid adding runtime npm packages or a bundler; prefer a small ES module.
+  TypeScript is the one allowed dev-only dependency, used purely as a type checker
+  over JSDoc — it never compiles or bundles the code that ships.
 - **Match the LCARS idiom.** Use the tokens and classes in `public/styles/lcars.css`
   (colors, `.nav`, `.panel`, `.btn`, `.card`) rather than new ad-hoc styles.
 - **Keep the token server-side.** The bridge holds the dashboard session token;

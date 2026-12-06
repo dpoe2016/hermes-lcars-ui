@@ -19,7 +19,7 @@ for (const f of files) {
   try {
     execFileSync(process.execPath, ['--check', f], { stdio: 'pipe' })
     console.log('  ok  ' + path.relative(root, f))
-  } catch (err) {
+  } catch (/** @type {any} */ err) {
     failed++
     console.error(' FAIL ' + path.relative(root, f) + '\n' + err.stderr?.toString())
   }

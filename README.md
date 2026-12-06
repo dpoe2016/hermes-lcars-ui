@@ -22,6 +22,8 @@ The stock dashboard is dense and utilitarian. This is a focused **operator conso
 one clear comms channel, a live tool-activity feed, telemetry meters, and a systems
 readout — all in the LCARS idiom, with **zero runtime dependencies** (no framework,
 no bundler; plain ES modules + a small Node bridge). Easy to read, easy to audit.
+TypeScript is used only as a dev-time type checker over JSDoc — it never compiles or
+bundles the running code.
 
 > **Try it without Hermes:** open the app with [`?demo=1`](#demo-mode) to see the
 > full interface rendered from synthetic data — no backend required.
@@ -119,7 +121,7 @@ Key methods used: `session.list`, `session.create`, `session.resume`,
 ## Development
 
 ```bash
-npm run check   # syntax-check every module
+npm run check   # syntax-check every module + TypeScript type check (JSDoc, no emit)
 npm test        # check + bridge smoke test (no Hermes required)
 node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
 ```
@@ -140,6 +142,9 @@ scripts/
   check-syntax.mjs    dependency-free syntax check
   smoke.mjs           bridge smoke test
   screenshot.mjs      CDP headless screenshot helper
+tsconfig.json         TypeScript check config (checkJs, noEmit — types only)
+types.d.ts            global DOM/window type augmentations (dev only)
+app-types.d.ts        SPA state / backend payload shapes (dev only)
 ```
 
 ## Contributing
