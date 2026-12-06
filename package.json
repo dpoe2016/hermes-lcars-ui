@@ -1,8 +1,8 @@
 {
   "name": "hermes-lcars-ui",
   "version": "1.0.0",
-  "private": true,
-  "description": "A Star Trek LCARS interface for the Hermes agent gateway.",
+  "private": false,
+  "description": "A Star Trek LCARS interface for the Hermes agent gateway — a zero-dependency operator console.",
   "type": "module",
   "engines": {
     "node": ">=18"
@@ -11,14 +11,28 @@
     "start": "node server/bridge.mjs",
     "dev": "node server/bridge.mjs --dev",
     "spawn": "node server/bridge.mjs --spawn",
-    "check": "node --check server/bridge.mjs && node scripts/check-syntax.mjs"
+    "check": "node scripts/check-syntax.mjs",
+    "test": "node scripts/check-syntax.mjs && node scripts/smoke.mjs"
   },
   "keywords": [
     "hermes",
+    "hermes-agent",
     "lcars",
     "star-trek",
     "agent",
-    "ui"
+    "ui",
+    "dashboard",
+    "json-rpc",
+    "websocket"
   ],
-  "license": "MIT"
+  "author": "DP (dpoe2016)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dpoe2016/hermes-lcars-ui.git"
+  },
+  "homepage": "https://github.com/dpoe2016/hermes-lcars-ui#readme",
+  "bugs": {
+    "url": "https://github.com/dpoe2016/hermes-lcars-ui/issues"
+  }
 }

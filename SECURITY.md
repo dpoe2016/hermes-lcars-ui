@@ -1,0 +1,35 @@
+# Security Policy
+
+## Reporting a vulnerability
+
+Please **do not** open a public issue for security problems. Instead, use GitHub's
+private [Report a vulnerability](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)
+feature on this repository, or contact the maintainer directly.
+
+Include:
+
+- a description of the issue and its impact,
+- steps to reproduce (or a proof of concept),
+- affected versions/commits.
+
+We aim to acknowledge reports within a few days.
+
+## Design & threat model
+
+This project is a **local operator interface** for a Hermes agent gateway.
+
+- The browser talks to the **bridge** (`server/bridge.mjs`) on a single origin
+  and is never given a credential. The bridge holds the dashboard session token
+  and injects it into the REST header (`X-Hermes-Session-Token`) and the
+  WebSocket query string (`?token=`).
+- The bridge binds to `127.0.0.1` by default. **Do not bind it to a public
+  interface** without putting an authenticating reverse proxy in front of it:
+  anyone who can reach the port can drive the agent with the bridge's token.
+- Only static files are served locally; everything under `/api/*` (HTTP) and
+  `/api/*` (WebSocket upgrade) is proxied to the configured Hermes backend.
+- In `--spawn` mode a random session token is generated per run and passed to the
+  spawned `hermes dashboard`; it is never written to the page.
+
+If you find a way to leak the token, escape the `/api` proxy boundary, or reach
+the interface from off-host by default, that is a security issue — please report
+it privately.

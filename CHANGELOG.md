@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-06
+
+### Added
+
+- LCARS (Star Trek TNG) interface for the Hermes agent:
+  - **Comms** view: streaming transcript, inline reasoning, collapsible tool-call
+    cards, live telemetry feed, and context/token meters.
+  - **Sessions** view: browse and reopen stored sessions.
+  - **Systems** view: gateway status and health readouts.
+  - **Model** view: provider and model manifest.
+  - **About** view.
+- Zero-dependency Node **bridge** (`server/bridge.mjs`): static server plus REST
+  and WebSocket proxy that holds the dashboard session token server-side, with an
+  optional `--spawn` to launch `hermes dashboard`.
+- JSON-RPC WebSocket client for the Hermes `tui_gateway` (`/api/ws`) with
+  reconnect/backoff and `gateway.ping` heartbeat.
+- Offline **demo mode** (`?demo=1`) with synthetic data for screenshots/preview.
+- Dev scripts: `check-syntax.mjs`, `screenshot.mjs` (DevTools Protocol).
+- Keyboard shortcuts (`1`–`5`), deep links (`?session=`, `?new=1`, `?view=`).
+
+[1.0.0]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/v1.0.0

@@ -1,23 +1,44 @@
 # HERMES · LCARS Interface
 
-A **Star Trek LCARS** (Library Computer Access/Retrieval System) interface for the
-[Hermes](https://hermes.nousresearch.com) agent. Amber pills, elbow frames, stardates
-and telemetry — wrapping a real, working connection to the Hermes gateway.
+[![CI](https://github.com/dpoe2016/hermes-lcars-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/dpoe2016/hermes-lcars-ui/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why)
+[![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-339933.svg)](https://nodejs.org)
+
+A **Star Trek LCARS** (Library Computer Access/Retrieval System) operator console for
+the [Hermes](https://hermes.nousresearch.com) agent. Amber pills, elbow frames,
+stardates and telemetry — wrapping a real, working connection to the Hermes gateway.
 
 ![Comms](docs/lcars-comms.png)
 
-#### Systems
-![Systems](docs/lcars-systems.png)
-
-#### Sessions
-![Sessions](docs/lcars-sessions.png)
+<p align="center">
+  <img src="docs/lcars-systems.png" width="49%" alt="Systems view" />
+  <img src="docs/lcars-sessions.png" width="49%" alt="Sessions view" />
+</p>
 
 ## Why
 
 The stock dashboard is dense and utilitarian. This is a focused **operator console**:
 one clear comms channel, a live tool-activity feed, telemetry meters, and a systems
 readout — all in the LCARS idiom, with **zero runtime dependencies** (no framework,
-no bundler; plain ES modules + a Node bridge).
+no bundler; plain ES modules + a small Node bridge). Easy to read, easy to audit.
+
+> **Try it without Hermes:** open the app with [`?demo=1`](#demo-mode) to see the
+> full interface rendered from synthetic data — no backend required.
+
+## Features
+
+- **Comms** — live streaming transcript over the canonical `tui_gateway` JSON-RPC
+  (`prompt.submit`, `message.delta`, `message.complete`), inline reasoning blocks,
+  collapsible tool-call cards (`tool.start` / `tool.complete`), a live telemetry
+  feed, and context/token meters.
+- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
+- **Systems** — gateway status and health (`/api/status`), disk and profile readouts.
+- **Model** — provider and model manifest (`model.options`).
+- **Demo mode** — `?demo=1` renders synthetic data offline (used for the screenshots).
+- **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
+- **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,
+  `?view=systems` opens a view directly.
 
 ## Architecture
 
@@ -31,7 +52,7 @@ no bundler; plain ES modules + a Node bridge).
 
 The browser talks to the bridge on a single origin and **never sees a credential**.
 The bridge holds the dashboard session token and injects it into the REST header and
-the WebSocket query string. This keeps the token out of the page, history and devtools.
+the WebSocket query string — keeping the token out of the page, history and devtools.
 
 ## Quick start
 
@@ -46,7 +67,16 @@ npm start
 node server/bridge.mjs --backend http://127.0.0.1:9119 --token <session-token> --port 4173 --open
 ```
 
-Requirements: **Node ≥ 18** and a Hermes install on `PATH` (`hermes`) for `--spawn`.
+Requirements: **Node ≥ 18**, and a Hermes install on `PATH` (`hermes`) for `--spawn`.
+
+### Demo mode
+
+No Hermes install? Preview the interface with synthetic data:
+
+```bash
+npm start
+# then open:  http://127.0.0.1:4173/?demo=1
+```
 
 ### Options
 
@@ -63,34 +93,31 @@ Requirements: **Node ≥ 18** and a Hermes install on `PATH` (`hermes`) for `--s
 > With `--spawn`, a random token is generated and passed to the spawned dashboard,
 > so nothing needs to be configured by hand.
 
-## Features
-
-- **Comms** — live streaming transcript over the canonical `tui_gateway` JSON-RPC
-  (`prompt.submit`, `message.delta`, `message.complete`), inline reasoning blocks,
-  collapsible tool-call cards (`tool.start` / `tool.complete`), and a telemetry feed.
-- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
-- **Systems** — gateway status and health (`/api/status`), disk/memory readouts.
-- **Model** — provider and model manifest (`model.options`).
-- **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
-- **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,
-  `?view=systems` opens a view directly.
-
 ## Protocol
 
-The UI speaks the same protocol as the Hermes desktop app and Ink TUI
-(`tui_gateway` over `/api/ws`): JSON-RPC 2.0 requests plus an event stream
-(`{"method":"event","params":{"type","payload","session_id"}}`). `gateway.ping`
-is used for liveness; the client reconnects with exponential backoff.
+The UI speaks the same protocol as the Hermes desktop app and Ink TUI (`tui_gateway`
+over `/api/ws`): JSON-RPC 2.0 requests plus an event stream
+(`{"method":"event","params":{"type","payload","session_id"}}`). `gateway.ping` is
+used for liveness; the client reconnects with exponential backoff.
 
 Key methods used: `session.list`, `session.create`, `session.resume`,
 `session.interrupt`, `prompt.submit`, `model.options`.
 
 ## Security
 
-- The dashboard session token stays server-side (bridge mode).
-- Only static files are served locally; `/api/*` and `/api/ws` are proxied.
-- Direct mode (opening the SPA without the bridge) is supported for power users but
-  stores the token in `localStorage` — prefer bridge mode.
+- The dashboard session token stays **server-side** (bridge mode).
+- Only static files are served locally; `/api/*` and the `/api/ws` upgrade are proxied.
+- The bridge binds to `127.0.0.1` by default — see [SECURITY.md](SECURITY.md) before
+  exposing it to a network. Direct mode (opening the SPA without the bridge) is
+  supported for power users but stores the token in `localStorage`.
+
+## Development
+
+```bash
+npm run check   # syntax-check every module
+npm test        # check + bridge smoke test (no Hermes required)
+node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
+```
 
 ## Layout
 
@@ -100,23 +127,25 @@ public/
   styles/lcars.css    LCARS design system (palette, pills, elbows, panels)
   js/app.js           views, store, event handling
   js/rpc.js           JSON-RPC WebSocket client (reconnect + heartbeat)
+  js/demo.js          synthetic data for ?demo=1
   js/util.js          DOM, markdown, stardate helpers
 server/
   bridge.mjs          static server + REST/WS proxy + optional backend spawn
 scripts/
   check-syntax.mjs    dependency-free syntax check
+  smoke.mjs           bridge smoke test
   screenshot.mjs      CDP headless screenshot helper
 ```
 
-## Scripts
+## Contributing
 
-```bash
-npm run spawn      # auto-start backend + serve UI
-npm start          # serve UI against an existing backend
-npm run check      # syntax-check all modules
-node scripts/screenshot.mjs http://127.0.0.1:4173/ shot.png 1600 1000 6000
-```
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 DP (dpoe2016)
+
+> Not affiliated with or endorsed by Paramount or CBS. “Star Trek”, “LCARS” and
+> related marks are trademarks of their respective owners; this is a fan-made
+> aesthetic inspired by the on-screen UI.
