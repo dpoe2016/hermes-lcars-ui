@@ -1,9 +1,28 @@
 // util.js — tiny DOM + formatting helpers (no dependencies)
 
-export const $ = (sel, root = document) => root.querySelector(sel)
-export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)]
+/**
+ * @param {string} sel
+ * @param {Document | Element} [root]
+ * @returns {HTMLElement | null}
+ */
+export const $ = (sel, root = document) => /** @type {HTMLElement | null} */ (root.querySelector(sel))
+
+/**
+ * @param {string} sel
+ * @param {Document | Element} [root]
+ * @returns {HTMLElement[]}
+ */
+export const $$ = (sel, root = document) => /** @type {HTMLElement[]} */ ([...root.querySelectorAll(sel)])
+
+/** @typedef {string | number | Node | null | false | undefined} Child */
 
 /** Build an element from a tag string + attrs + children. */
+/**
+ * @param {string} tag
+ * @param {Record<string, any>} [attrs]
+ * @param {Child[]} children
+ * @returns {HTMLElement}
+ */
 export function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag)
   for (const [k, v] of Object.entries(attrs || {})) {
@@ -12,16 +31,21 @@ export function h(tag, attrs = {}, ...children) {
     else if (k === 'html') el.innerHTML = v
     else if (k === 'dataset') Object.assign(el.dataset, v)
     else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v)
-    else if (k === 'value') el.value = v
+    else if (k === 'value') /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} */(el).value = v
     else el.setAttribute(k, v)
   }
   for (const c of children.flat()) {
     if (c == null || c === false) continue
-    el.append(c.nodeType ? c : document.createTextNode(String(c)))
+    if (typeof c === 'string' || typeof c === 'number') el.append(document.createTextNode(String(c)))
+    else el.append(c.nodeType ? c : document.createTextNode(String(c)))
   }
   return el
 }
 
+/**
+ * @param {unknown} s
+ * @returns {string}
+ */
 export function esc(s) {
   return String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -31,9 +55,14 @@ export function esc(s) {
 }
 
 /** Minimal, safe-ish Markdown → HTML for agent replies. */
+/**
+ * @param {string} src
+ * @returns {string}
+ */
 export function markdown(src) {
   if (!src) return ''
   let text = esc(src)
+  /** @type {string[]} */
   const blocks = []
   // fenced code
   text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
@@ -57,11 +86,11 @@ export function markdown(src) {
   text = text.replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
   // lists
   text = text.replace(/(^|\n)((?:[-*] .*(?:\n|$))+)/g, (_, pre, list) => {
-    const items = list.trim().split('\n').map((l) => `<li>${l.replace(/^[-*] /, '')}</li>`).join('')
+    const items = list.trim().split('\n').map((/** @type {string} */ l) => `<li>${l.replace(/^[-*] /, '')}</li>`).join('')
     return `${pre}<ul>${items}</ul>`
   })
   text = text.replace(/(^|\n)((?:\d+\. .*(?:\n|$))+)/g, (_, pre, list) => {
-    const items = list.trim().split('\n').map((l) => `<li>${l.replace(/^\d+\. /, '')}</li>`).join('')
+    const items = list.trim().split('\n').map((/** @type {string} */ l) => `<li>${l.replace(/^\d+\. /, '')}</li>`).join('')
     return `${pre}<ol>${items}</ol>`
   })
   // paragraphs (leave existing block tags alone)
@@ -74,15 +103,27 @@ export function markdown(src) {
   return text
 }
 
+/**
+ * @param {Date} [d]
+ * @returns {string}
+ */
 export function fmtClock(d = new Date()) {
   return d.toTimeString().slice(0, 8)
 }
 
+/**
+ * @param {Date} [d]
+ * @returns {string}
+ */
 export function fmtDate(d = new Date()) {
   return d.toISOString().slice(0, 10)
 }
 
 /** TNG-style stardate (cosmetic). */
+/**
+ * @param {Date} [d]
+ * @returns {string}
+ */
 export function stardate(d = new Date()) {
   const year = d.getUTCFullYear()
   const start = Date.UTC(year, 0, 1)
@@ -90,6 +131,10 @@ export function stardate(d = new Date()) {
   return (41000 + (year - 1987) * 1000 + frac * 1000).toFixed(2)
 }
 
+/**
+ * @param {number | string} epochSeconds
+ * @returns {string}
+ */
 export function relTime(epochSeconds) {
   const s = Number(epochSeconds)
   if (!s) return ''
@@ -104,6 +149,10 @@ export function relTime(epochSeconds) {
   return `${days}d ago`
 }
 
+/**
+ * @param {number | string} epochSeconds
+ * @returns {string}
+ */
 export function timeOf(epochSeconds) {
   const s = Number(epochSeconds)
   if (!s) return ''
@@ -111,19 +160,36 @@ export function timeOf(epochSeconds) {
   return new Date(ms).toTimeString().slice(0, 5)
 }
 
+/**
+ * @param {unknown} id
+ * @returns {string}
+ */
 export function shortId(id) {
   if (!id) return '—'
   const s = String(id)
   return s.length > 14 ? s.slice(0, 8) + '…' + s.slice(-4) : s
 }
 
+/**
+ * @param {number} n
+ * @param {number} lo
+ * @param {number} hi
+ * @returns {number}
+ */
 export function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)) }
 
+/**
+ * @param {HTMLTextAreaElement} ta
+ * @param {number} [max]
+ */
 export function autoGrow(ta, max = 180) {
   ta.style.height = 'auto'
   ta.style.height = Math.min(ta.scrollHeight, max) + 'px'
 }
 
+/**
+ * @param {string} text
+ */
 export function copy(text) {
   try { navigator.clipboard.writeText(text) } catch {}
 }
