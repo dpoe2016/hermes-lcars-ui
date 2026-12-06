@@ -1142,7 +1142,7 @@ function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId |
 function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
 
 function composer() {
-  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line · drop or paste files)' }))
+  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter newline · Library/Device attach · drop/paste files)' }))
   try { ta.value = localStorage.getItem(draftKey()) || '' } catch { /* private mode */ }
   autoGrow(ta)
   /** @type {ReturnType<typeof setTimeout> | 0} */
@@ -1175,10 +1175,11 @@ function composer() {
     if (files.length) { e.preventDefault(); attachFiles(files) }
   })
 
-  const picker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-file', type: 'file', multiple: '', style: 'display:none' }))
-  picker.addEventListener('change', () => { attachFiles(picker.files); picker.value = '' })
-
   const hasVoice = canRecordVoice()
+  // Local device picker (iPad photo/files, desktop files). The sheet itself is
+  // OS-rendered and cannot be styled; the trigger button is LCARS.
+  const devicePicker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-device', type: 'file', multiple: '', style: 'display:none' }))
+  devicePicker.addEventListener('change', () => { attachFiles(devicePicker.files); devicePicker.value = '' })
 
   const el = h('div', { class: 'composer' },
     h('div', { class: 'composer__field' },
@@ -1186,12 +1187,13 @@ function composer() {
       ta,
     ),
     h('div', { class: 'composer__actions' },
-      h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach files', onclick: () => picker.click() }, 'Attach'),
+      h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
+      h('button', { class: 'btn btn--ghost', id: 'btn-device', title: 'Attach from this device', onclick: () => devicePicker.click() }, 'Device'),
       hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),
-    picker,
+    devicePicker,
   )
   el.addEventListener('dragover', (/** @type {DragEvent} */ e) => { e.preventDefault(); el.classList.add('drag') })
   el.addEventListener('dragleave', (/** @type {DragEvent} */ e) => { if (!el.contains(/** @type {Node} */(e.relatedTarget))) el.classList.remove('drag') })
@@ -1320,11 +1322,86 @@ function renderAttachments() {
   holder.classList.add('has')
   for (const a of state.attachments) {
     holder.append(h('span', { class: `att att--${a.kind}` },
-      h('span', { class: 'att__name', title: a.name }, a.kind === 'image' ? '▣ ' : '▤ ', a.name),
-      h('button', { class: 'att__x', title: 'Remove', onclick: () => removeAttachment(a.id) }, '×'),
+      h('span', { class: 'att__ico', html: a.kind === 'image' ? SVG_IMG : SVG_FILE }),
+      h('span', { class: 'att__name', title: a.name }, a.name),
+      h('button', { class: 'att__x', title: 'Remove', html: SVG_X, onclick: () => removeAttachment(a.id) }),
     ))
   }
   if (busy) holder.append(h('span', { class: 'att att--busy' }, 'staging…'))
+}
+
+// LCARS file picker: browse the backend's managed library and attach a file
+// (instead of relying only on the OS file dialog / drag-drop).
+async function openFilePicker() {
+  if (demo) { toast('File library is unavailable in demo mode'); return }
+  const crumbBox = h('div', { class: 'crumbs' })
+  const listBox = h('div', { class: 'filelist' })
+  const scrim = h('div', { class: 'scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) scrim.remove() } },
+    h('div', { class: 'modal' },
+      h('div', { class: 'modal__bar' }, 'Attach from library'),
+      h('div', { class: 'modal__body' },
+        crumbBox,
+        h('div', { class: 'pickerbody' }, listBox),
+        h('div', { class: 'hint' }, 'Choose a file to attach it to your next message.'),
+        h('div', { class: 'modal__actions' }, h('button', { class: 'btn btn--ghost', onclick: () => scrim.remove() }, 'Cancel')),
+      ),
+    ),
+  )
+  /**
+   * @param {string} path
+   */
+  const load = async (path) => {
+    let data
+    try {
+      data = await api(path ? `/api/files?path=${encodeURIComponent(path)}` : '/api/files')
+    } catch (err) { toast(`Files: ${errMsg(err)}`, 'err'); return }
+    const cur = data && data.path ? String(data.path) : ''
+    const root = data && (data.locked_root || data.root) ? String(data.locked_root || data.root) : null
+    const entries = data && Array.isArray(data.entries) ? data.entries : []
+    const segs = crumbsFor(cur, root)
+    crumbBox.textContent = ''
+    segs.forEach((s, i) => {
+      const last = i === segs.length - 1
+      crumbBox.append(h('button', { class: `crumb${last ? ' crumb--cur' : ''}`, title: s.path, disabled: last, onclick: () => { if (!last) load(s.path) } }, s.label))
+      if (!last) crumbBox.append(h('span', { class: 'crumb__sep' }, '›'))
+    })
+    listBox.textContent = ''
+    if (!entries.length) { listBox.append(h('div', { class: 'syslog__empty' }, '(empty directory)')); return }
+    for (const e of entries) {
+      const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+      listBox.append(h('button', { class: `filerow filerow--${kind}`, title: e.path, onclick: () => { if (e.is_directory) load(e.path); else attachLibraryEntry(e).then(() => scrim.remove()) } },
+        h('span', { class: 'filerow__name' }, (e.is_directory ? '▸ ' : '') + e.name),
+        h('span', { class: 'filerow__size' }, e.is_directory ? 'dir' : humanSize(e.size || 0)),
+      ))
+    }
+  }
+  document.body.append(scrim)
+  load('')
+}
+
+/**
+ * @param {FsEntry} e
+ */
+async function attachLibraryEntry(e) {
+  try {
+    const res = await api(`/api/files/read?path=${encodeURIComponent(e.path)}`)
+    const dataUrl = res.data_url || ''
+    const name = res.name || e.name
+    const isImage = (res.mime_type || e.mime_type || '').startsWith('image/')
+    if (!dataUrl) { toast('Could not read file', 'err'); return }
+    if (!(await ensureSession())) return
+    const id = `a${Date.now()}${Math.random().toString(36).slice(2)}`
+    if (isImage) {
+      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+      const r = await gw.request('image.attach_bytes', { session_id: state.sessionId, content_base64: base64, filename: name }, ATTACH_TIMEOUT)
+      state.attachments.push({ id, kind: 'image', name: r.name || name, path: r.path, appendText: r.text || `[User attached image: ${name}]` })
+    } else {
+      const r = await gw.request('file.attach', { session_id: state.sessionId, data_url: dataUrl, name }, ATTACH_TIMEOUT)
+      state.attachments.push({ id, kind: 'file', name: r.name || name, appendText: r.ref_text || `@file:${r.path}` })
+    }
+    renderAttachments()
+    toast(`Attached ${name}`, 'ok')
+  } catch (err) { toast(`Attach failed: ${errMsg(err)}`, 'err') }
 }
 
 /**
@@ -1795,15 +1872,19 @@ async function loadFiles(path) {
 }
 
 // Breadcrumb segments: from the locked root when the server pins one, else from "/".
-function crumbItems() {
-  const path = state.filesPath
+/**
+ * @param {string} path
+ * @param {string | null} root
+ * @returns {{ label: string, path: string }[]}
+ */
+function crumbsFor(path, root) {
   if (!path) return []
-  const root = state.filesRoot ? state.filesRoot.replace(/\/+$/, '') : null
-  if (root && path.startsWith(root)) {
+  const normRoot = root ? root.replace(/\/+$/, '') : null
+  if (normRoot && path.startsWith(normRoot)) {
     /** @type {{ label: string, path: string }[]} */
-    const items = [{ label: root.split('/').filter(Boolean).pop() || root, path: root }]
-    let acc = root
-    for (const seg of path.slice(root.length).split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
+    const items = [{ label: normRoot.split('/').filter(Boolean).pop() || normRoot, path: normRoot }]
+    let acc = normRoot
+    for (const seg of path.slice(normRoot.length).split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
     return items
   }
   /** @type {{ label: string, path: string }[]} */
@@ -1811,6 +1892,10 @@ function crumbItems() {
   let acc = ''
   for (const seg of path.split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
   return items
+}
+
+function crumbItems() {
+  return crumbsFor(state.filesPath, state.filesRoot)
 }
 
 function paintBreadcrumbs() {
@@ -1870,6 +1955,7 @@ function fileRow(e) {
 const SVG_DIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
 const SVG_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 18l5-5 3 3 3-3 4 4"/></svg>'
 const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>'
+const SVG_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 
 /**
  * @param {FsEntry} e

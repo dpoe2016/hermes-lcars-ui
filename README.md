@@ -62,8 +62,11 @@ bundles the running code.
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
   directories (LCARS breadcrumbs), preview text/images (`/api/files/read`), download,
   and switch between a **list** and an **icon grid** view.
-- **Attachments** — attach, drag-drop or paste files and images into a turn;
-  staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.
+- **Attachments** — two LCARS controls in the Composer: **Library** opens an LCARS
+  picker over the managed library (`/api/files`); **Device** opens the OS photo/file
+  picker for local files (unavoidable for e.g. iPad photos; desktop also supports
+  drag-drop/paste). Staged via `file.attach` / `image.attach_bytes` and referenced in
+  the prompt (LCARS-style attachment chips).
 - **Voice** — record the microphone (`MediaRecorder`) and have the backend transcribe it
   (`POST /api/audio/transcribe`, proxied by the bridge) into the composer; works in any
   browser, no browser speech keys required. Assistant replies can be read aloud via
