@@ -14,17 +14,24 @@ stardates and telemetry — wrapping a real, working connection to the Hermes ga
   ▶ <a href="https://dpoe2016.github.io/hermes-lcars-ui/?demo=1">Try the live demo — no backend required</a>
 </h3>
 
+## Screenshots
+
 <p align="center">
   <a href="https://dpoe2016.github.io/hermes-lcars-ui/?demo=1">
-    <img src="docs/screenshots/hero.png" alt="Hermes LCARS Interface" width="820">
+    <img src="docs/screenshots/hero.png" alt="Hermes LCARS Interface" width="840">
   </a>
 </p>
 
-![Comms](docs/lcars-comms.png)
+**Comms** — a live channel: streaming replies, reasoning and tool activity in the
+telemetry panel, token/context meters.
+
+![Comms view](docs/lcars-comms.png)
 
 <p align="center">
-  <img src="docs/lcars-systems.png" width="49%" alt="Systems view" />
+  <img src="docs/lcars-systems.png" width="49%" alt="Systems view — status, cron jobs, live Hermes log tail" />
   <img src="docs/lcars-sessions.png" width="49%" alt="Sessions view" />
+  <br />
+  <img src="docs/lcars-models.png" width="49%" alt="Model view — provider/model picker" />
 </p>
 
 ## Why

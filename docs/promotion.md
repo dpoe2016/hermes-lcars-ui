@@ -81,3 +81,47 @@ Entry format (adapt to each list):
 2. Post once, then reply to comments within the first hours (HN/Reddit rank on early activity).
 3. Cross-post the same screenshot 2–3 days later on a different network.
 4. Re-share after notable releases (tag `vX.Y.Z`) so watchers re-engage.
+
+## Awesome-list PRs (concrete)
+
+Use GitHub search to find current lists, then add one line and open a PR. Read each
+list's `CONTRIBUTING`/guidelines first — many have formatting and quality criteria.
+
+**awesome-selfhosted** (huge reach) now collects entries in
+[`awesome-selfhosted/awesome-selfhosted-data`](https://github.com/awesome-selfhosted/awesome-selfhosted-data),
+generating the README from `software.yaml`. Candidate section: *Automation* or
+*Generative AI*. Entry sketch (adjust to their current schema/guidelines):
+
+```yaml
+- name: Hermes LCARS UI
+  description: Star Trek LCARS operator console for the Hermes agent gateway (voice, cron, live logs, PWA).
+  website_url: https://dpoe2016.github.io/hermes-lcars-ui/?demo=1
+  source_code_url: https://github.com/dpoe2016/hermes-lcars-ui
+  licenses: [MIT]
+  platforms: [Nodejs]
+  tags: [ai, agents, dashboard, self-hosted]
+```
+
+**awesome-llm-apps** ([`Shubhamsaboo/awesome-llm-apps`](https://github.com/Shubhamsaboo/awesome-llm-apps))
+— a UI/client entry may fit; check their structure.
+
+**Other candidates** (search `awesome <topic>` and target the most-starred, recently
+active list): `awesome-star-trek`, `awesome-ai-tools`, `awesome-chatgpt`,
+`awesome-vanilla-js`, `awesome-zero-dependencies`, `awesome-raspberry-pi`.
+
+**Generic submission flow with `gh`:**
+
+```bash
+LIST=owner/repo
+gh repo fork "$LIST" --clone=false
+gh api -X POST "repos/$LIST/forks" >/dev/null         # ensure your fork exists
+# clone your fork, add the one-line entry in the right section (alphabetical),
+git clone "https://github.com/$(gh api user -q .login)/${LIST##*/}" && cd "${LIST##*/}"
+git checkout -b add-hermes-lcars-ui
+#   ... edit README.md / data file, commit ...
+git commit -am "Add Hermes LCARS UI" && git push -u origin add-hermes-lcars-ui
+gh pr create --repo "$LIST" --title "Add Hermes LCARS UI" --body "Adds a self-hosted, zero-dependency Star Trek LCARS console for the Hermes agent. Live demo: https://dpoe2016.github.io/hermes-lcars-ui/?demo=1"
+```
+
+Do one list at a time (spread PRs over days); a burst of PRs to many lists looks spammy.
+
