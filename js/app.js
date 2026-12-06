@@ -546,8 +546,9 @@ function cardValue(method, p, id) {
 function startAssistant() {
   state.streaming = true
   state.tools = new Map()
+  // Don't render an empty assistant bubble yet — appendDelta creates it on the
+  // first text. A turn with only reasoning/tool calls then never shows a blank.
   state.messages.push({ role: 'assistant', text: '', reasoning: '', ts: Date.now() / 1000 })
-  appendMessageNode(state.messages.length - 1)
   scrollTranscript()
   setBusy(true)
 }
@@ -561,7 +562,9 @@ function appendDelta(text) {
   if (!last || last.role !== 'assistant') { startAssistant() }
   const m = state.messages[state.messages.length - 1]
   m.text = (m.text || '') + text
-  const node = document.querySelector(`[data-msg="${state.messages.length - 1}"] .msg__body`)
+  const idx = state.messages.length - 1
+  if (!document.querySelector(`[data-msg="${idx}"]`)) appendMessageNode(idx)
+  const node = document.querySelector(`[data-msg="${idx}"] .msg__body`)
   if (node) { node.innerHTML = markdown(m.text); node.classList.add('stream-cursor') }
   scrollTranscript()
 }
@@ -591,12 +594,15 @@ function finishAssistant(payload) {
     m.status = payload.status
     m.ts = Date.now() / 1000
   }
-  appendMessageNode(state.messages.length - 1, true)
+  // Drop a turn that produced no text (only reasoning/tool calls) so the chat
+  // doesn't keep a blank assistant bubble.
+  if (m && m.role === 'assistant' && !hasContent(m)) state.messages.pop()
   commitReasoning()
   if (payload.usage) { state.usage = { ...(state.usage || {}), usage: payload.usage }; renderMeters() }
   setBusy(false)
+  if (state.view === 'comms') renderTranscript()
   scrollTranscript()
-  if (document.hidden) notifyTurn(m && m.text ? m.text : '')
+  if (document.hidden) notifyTurn(m && hasContent(m) ? String(m.text) : '')
 }
 
 /**
@@ -1305,11 +1311,24 @@ function renderAttachments() {
   if (busy) holder.append(h('span', { class: 'att att--busy' }, 'staging…'))
 }
 
+/**
+ * A message is worth showing in the chat only when it has rendered text. Turns
+ * that produced only reasoning or tool calls would otherwise leave a blank bubble.
+ * @param {Message} m
+ * @returns {boolean}
+ */
+function hasContent(m) {
+  return Boolean(m.text && String(m.text).trim())
+}
+
 function renderTranscript() {
   const holder = $('#transcript-inner')
   if (!holder) return
   holder.innerHTML = ''
-  if (!state.messages.length) {
+  const visible = state.messages
+    .map((m, i) => ({ m, i }))
+    .filter(({ m, i }) => hasContent(m) || (state.streaming && i === state.messages.length - 1 && m.role === 'assistant'))
+  if (!visible.length) {
     holder.append(h('div', { class: 'empty' },
       h('div', { class: 'warp' }, h('i'), h('i'), h('i'), h('i'), h('i')),
       h('h2', {}, 'Awaiting orders'),
@@ -1317,7 +1336,7 @@ function renderTranscript() {
     ))
     return
   }
-  state.messages.forEach((m, i) => holder.append(messageNode(m, i)))
+  for (const { m, i } of visible) holder.append(messageNode(m, i))
 }
 
 // Tool activity lives in the Telemetry column (not the chat transcript).
