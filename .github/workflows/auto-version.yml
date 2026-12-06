@@ -139,16 +139,17 @@ jobs:
           CHANGELOG_EOF
 
           # main is PR-gated, so the bot lands its bump through the same gate.
+          # Self-gate BEFORE the commit: same checks CI would run. First-time
+          # bot PRs have their CI runs held for approval — the reported check
+          # run below is what lets the protected main accept the bump.
+          npm ci --no-audit --no-fund
+          npm test > npm-test.log 2>&1 || { tail -20 npm-test.log; exit 1; }
           git config user.name  github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git checkout -b "bump/v$NEWV"
           git add package.json package-lock.json CHANGELOG.md
           git commit -m "Bump version to $NEWV"
-          # Self-gate: run the check CI would run and report it on the bump
-          # commit. First-time bot PRs have their CI runs held for approval —
-          # without a reported check, protected main would block forever.
-          npm ci --no-audit --no-fund
-          npm test > npm-test.log 2>&1 || { tail -20 npm-test.log; exit 1; }
+          git push origin "bump/v$NEWV"
           SHA="$(git rev-parse HEAD)"
           gh api -X POST repos/dpoe2016/hermes-lcars-ui/check-runs \
             -F name="Check & smoke test" \
@@ -157,7 +158,6 @@ jobs:
             -F conclusion=success \
             -F "output[title]=Bot self-gate" \
             -F "output[summary]=npm ci + npm test green on $SHA"
-          git push origin "bump/v$NEWV"
 
       - name: Open the bump PR, wait for CI, merge it
         id: pr
