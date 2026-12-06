@@ -35,6 +35,8 @@ no bundler; plain ES modules + a small Node bridge). Easy to read, easy to audit
 - **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
 - **Systems** — gateway status and health (`/api/status`), disk and profile readouts.
 - **Model** — provider and model manifest (`model.options`).
+- **Attachments** — attach, drag-drop or paste files and images into a turn;
+  staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.
 - **Demo mode** — `?demo=1` renders synthetic data offline (used for the screenshots).
 - **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
 - **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,

@@ -6,6 +6,8 @@ import {
 } from './util.js'
 
 const VER = 'v1.0'
+const MAX_ATTACH_BYTES = 64 * 1024 * 1024
+const ATTACH_TIMEOUT = 120_000
 
 // ── configuration ───────────────────────────────────────────────────────────
 const boot = window.__HERMES_UI__ || null // injected by the bridge
@@ -61,6 +63,7 @@ const state = {
   usage: null,
   streaming: false,
   toolCount: 0,
+  attachments: [],
 }
 
 const feedPush = (kind, text) => {
@@ -396,20 +399,25 @@ function updateSessionTitle(sid, title) {
 async function send() {
   const ta = $('#composer-input')
   if (!ta) return
-  const text = ta.value.trim()
-  if (!text) return
+  const typed = ta.value.trim()
+  const atts = state.attachments
+  if (!typed && !atts.length) return
   if (!state.sessionId) {
     await newSession()
     if (!state.sessionId) return
   }
+  const wireText = [typed, ...atts.map((a) => a.appendText)].filter(Boolean).join('\n')
+  const displayText = typed || atts.map((a) => a.name).join(', ')
   ta.value = ''
   autoGrow(ta)
-  state.messages.push({ role: 'user', text, ts: Date.now() / 1000 })
+  state.attachments = []
+  renderAttachments()
+  state.messages.push({ role: 'user', text: displayText, ts: Date.now() / 1000 })
   appendMessageNode(state.messages.length - 1)
   scrollTranscript()
   try {
     setBusy(true)
-    await gw.request('prompt.submit', { session_id: state.sessionId, text }, 300_000)
+    await gw.request('prompt.submit', { session_id: state.sessionId, text: wireText }, 300_000)
   } catch (e) {
     setBusy(false)
     toast(`Transmission failed: ${e.message || e}`, 'err')
@@ -485,18 +493,125 @@ function renderComms(main) {
 }
 
 function composer() {
-  const ta = h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line)' })
+  const ta = h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line · drop or paste files)' })
   ta.addEventListener('input', () => autoGrow(ta))
   ta.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
   })
-  return h('div', { class: 'composer' },
-    h('div', { class: 'composer__field' }, ta),
+  ta.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files || [])]
+    if (files.length) { e.preventDefault(); attachFiles(files) }
+  })
+
+  const picker = h('input', { id: 'composer-file', type: 'file', multiple: '', style: 'display:none' })
+  picker.addEventListener('change', () => { attachFiles(picker.files); picker.value = '' })
+
+  const el = h('div', { class: 'composer' },
+    h('div', { class: 'composer__field' },
+      h('div', { class: 'composer__atts', id: 'composer-atts' }),
+      ta,
+    ),
     h('div', { class: 'composer__actions' },
+      h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach files', onclick: () => picker.click() }, 'Attach'),
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),
+    picker,
   )
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drag') })
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('drag') })
+  el.addEventListener('drop', (e) => {
+    e.preventDefault()
+    el.classList.remove('drag')
+    const files = [...(e.dataTransfer?.files || [])]
+    if (files.length) attachFiles(files)
+  })
+  queueMicrotask(renderAttachments)
+  return el
+}
+
+// ── attachments ─────────────────────────────────────────────────────────────
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error || new Error('could not read file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function humanSize(bytes) {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${bytes} B`
+}
+
+async function ensureSession() {
+  if (state.sessionId) return true
+  await newSession()
+  return Boolean(state.sessionId)
+}
+
+let attaching = 0
+async function attachFiles(fileList) {
+  const files = [...(fileList || [])]
+  if (!files.length) return
+  if (!demo && !(await ensureSession())) return
+  for (const file of files) {
+    if (file.size > MAX_ATTACH_BYTES) {
+      toast(`${file.name} is too large (max ${humanSize(MAX_ATTACH_BYTES)})`, 'err')
+      continue
+    }
+    if (demo) {
+      state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: file.type.startsWith('image/') ? 'image' : 'file', name: file.name, appendText: `[User attached ${file.type.startsWith('image/') ? 'image' : 'file'}: ${file.name}]` })
+      renderAttachments()
+      continue
+    }
+    attaching += 1
+    renderAttachments()
+    try {
+      const dataUrl = await fileToDataUrl(file)
+      if (file.type.startsWith('image/')) {
+        const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+        const res = await gw.request('image.attach_bytes', { session_id: state.sessionId, content_base64: base64, filename: file.name }, ATTACH_TIMEOUT)
+        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'image', name: res.name || file.name, path: res.path, appendText: res.text || `[User attached image: ${file.name}]` })
+      } else {
+        const res = await gw.request('file.attach', { session_id: state.sessionId, data_url: dataUrl, name: file.name }, ATTACH_TIMEOUT)
+        state.attachments.push({ id: `a${Date.now()}${Math.random().toString(36).slice(2)}`, kind: 'file', name: res.name || file.name, appendText: res.ref_text || `@file:${res.path}` })
+      }
+      toast(`Attached ${file.name}`, 'ok')
+    } catch (e) {
+      toast(`Attach failed: ${e.message || e}`, 'err')
+    } finally {
+      attaching -= 1
+      renderAttachments()
+    }
+  }
+}
+
+async function removeAttachment(id) {
+  const gone = state.attachments.find((a) => a.id === id)
+  state.attachments = state.attachments.filter((a) => a.id !== id)
+  renderAttachments()
+  if (gone && gone.kind === 'image' && gone.path && state.sessionId && !demo) {
+    try { await gw.request('image.detach', { session_id: state.sessionId, path: gone.path }) } catch {}
+  }
+}
+
+function renderAttachments() {
+  const holder = $('#composer-atts')
+  if (!holder) return
+  holder.innerHTML = ''
+  const busy = attaching > 0
+  if (!state.attachments.length && !busy) { holder.classList.remove('has'); return }
+  holder.classList.add('has')
+  for (const a of state.attachments) {
+    holder.append(h('span', { class: `att att--${a.kind}` },
+      h('span', { class: 'att__name', title: a.name }, a.kind === 'image' ? '▣ ' : '▤ ', a.name),
+      h('button', { class: 'att__x', title: 'Remove', onclick: () => removeAttachment(a.id) }, '×'),
+    ))
+  }
+  if (busy) holder.append(h('span', { class: 'att att--busy' }, 'staging…'))
 }
 
 function renderTranscript() {
