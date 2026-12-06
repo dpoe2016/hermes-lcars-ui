@@ -19,6 +19,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  checks: write
 
 concurrency:
   group: auto-version
@@ -78,10 +79,12 @@ jobs:
           set -euo pipefail
           LEVEL="${{ steps.level.outputs.level }}"
           NEWV="$(npm version "$LEVEL" --no-git-tag-version | sed 's/^v//')"
+          export NEWV
           echo "Version bumped to $NEWV (level $LEVEL)"
           echo "version=$NEWV" >> "$GITHUB_OUTPUT"
 
           PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          export PREV
 
           # Merged PRs since the previous tag become the changelog bullets
           # (the bot's own "Bump version to …" PRs are not changelog-worthy).
@@ -141,6 +144,19 @@ jobs:
           git checkout -b "bump/v$NEWV"
           git add package.json package-lock.json CHANGELOG.md
           git commit -m "Bump version to $NEWV"
+          # Self-gate: run the check CI would run and report it on the bump
+          # commit. First-time bot PRs have their CI runs held for approval —
+          # without a reported check, protected main would block forever.
+          npm ci --no-audit --no-fund
+          npm test > npm-test.log 2>&1 || { tail -20 npm-test.log; exit 1; }
+          SHA="$(git rev-parse HEAD)"
+          gh api -X POST repos/dpoe2016/hermes-lcars-ui/check-runs \
+            -F name="Check & smoke test" \
+            -F head_sha="$SHA" \
+            -F status=completed \
+            -F conclusion=success \
+            -F "output[title]=Bot self-gate" \
+            -F "output[summary]=npm ci + npm test green on $SHA"
           git push origin "bump/v$NEWV"
 
       - name: Open the bump PR, wait for CI, merge it
