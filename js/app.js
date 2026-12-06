@@ -1506,6 +1506,7 @@ function renderSessions(main) {
         h('span', {}, `${s.message_count} msgs`),
         h('span', {}, relTime(s.started_at || 0)),
       ),
+      h('button', { class: 'card__del', title: 'Delete session', 'aria-label': 'Delete session', html: SVG_X, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); deleteSession(s) } }),
     ))
   })
   main.append(
@@ -1518,6 +1519,54 @@ function renderSessions(main) {
       h('div', { class: 'panel__body' }, list),
     ),
   )
+}
+
+// LCARS confirmation modal (reused for destructive actions).
+/**
+ * @param {string} title
+ * @param {string} body
+ * @param {string} confirmLabel
+ * @param {() => void} onConfirm
+ */
+function confirmModal(title, body, confirmLabel, onConfirm) {
+  const scrim = h('div', { class: 'scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) scrim.remove() } },
+    h('div', { class: 'modal' },
+      h('div', { class: 'modal__bar' }, title),
+      h('div', { class: 'modal__body' },
+        h('p', { class: 'req__desc' }, body),
+        h('div', { class: 'modal__actions' },
+          h('button', { class: 'btn btn--ghost', onclick: () => scrim.remove() }, 'Cancel'),
+          h('button', { class: 'btn btn--red', onclick: () => { scrim.remove(); onConfirm() } }, confirmLabel),
+        ),
+      ),
+    ),
+  )
+  document.body.append(scrim)
+}
+
+/**
+ * @param {Session} s
+ */
+function deleteSession(s) {
+  const label = s.title || s.preview || s.id
+  confirmModal('Delete session', `Delete “${label}” permanently? Its transcript is removed; this cannot be undone.`, 'Delete', () => { void performDeleteSession(s) })
+}
+
+/**
+ * @param {Session} s
+ */
+async function performDeleteSession(s) {
+  try {
+    // Deleting the open channel: close it first so the backend stops refusing.
+    if (state.storedId && s.id === state.storedId) {
+      try { await gw.request('session.close', { session_id: state.sessionId }) } catch { /* not live */ }
+      state.sessionId = null; state.storedId = null; state.messages = []; state.tools = new Map(); state.info = null
+    }
+    await gw.request('session.delete', { session_id: s.id })
+    toast('Session deleted', 'ok')
+    refreshSessions()
+    if (state.view === 'sessions') renderView()
+  } catch (e) { toast(`Delete failed: ${errMsg(e)}`, 'err') }
 }
 
 /**
@@ -2043,8 +2092,19 @@ function paintFilePreview() {
     ),
   )
   if (p.mime.startsWith('image/')) box.append(h('img', { class: 'filepreview__img', src: p.dataUrl, alt: p.name }))
+  else if (isMarkdown(p.mime, p.name)) box.append(h('div', { class: 'filepreview__md msg__body', html: markdown(decodeDataUrlText(p.dataUrl).slice(0, 400000)) }))
   else if (isTexty(p.mime)) box.append(h('pre', { class: 'filepreview__text' }, decodeDataUrlText(p.dataUrl).slice(0, 200000)))
   else box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
+}
+
+/**
+ * @param {string} mime
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isMarkdown(mime, name) {
+  const m = (mime || '').toLowerCase()
+  return m.includes('markdown') || /\.(md|markdown|mdown)$/i.test(name || '')
 }
 
 /**
