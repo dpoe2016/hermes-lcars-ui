@@ -27,9 +27,21 @@ Releases are automated by `.github/workflows/release.yml`: pushing a tag `v…` 
 (plus `package.json`, README, LICENSE, CHANGELOG) into `hermes-lcars-ui-<tag>.zip`, and
 creates or updates the matching GitHub release — title `vX.Y.Z — LCARS Operator Console`,
 auto-generated notes, asset re-upload overwrites (`--clobber`). Re-pushing an existing
-tag only updates title + asset, never the notes. Bump `version` in `package.json` and
-update `CHANGELOG.md` before pushing the tag. To cut a release: `git tag v1.1.0 && git
-push origin v1.1.0`.
+tag only updates title + asset, never the notes.
+
+Version bumps are automated by `.github/workflows/auto-version.yml` — the preferred
+release path. Give a PR exactly one release label — `major`, `minor`, or `build`
+(the SemVer patch digit; `patch` is an accepted alias) — and on merge it bumps
+`package.json` (+ lockfile), inserts a CHANGELOG section whose bullets are the PR
+titles merged since the last `v…` tag (PR label `bug` → `### Fixed`, `enhancement`
+→ `### Added`, otherwise `### Changed`), commits that as "Bump version to X.Y.Z",
+tags `vX.Y.Z` and releases it through the release workflow. A merge without a
+release label changes nothing; a manual run of the "Auto version bump" workflow
+(Actions tab, default `build`) cuts a release without a PR. The bump bot is the
+only thing allowed to commit to `main` directly.
+
+To cut a release by hand instead: bump `version` and `CHANGELOG.md`, then
+`git tag v1.1.0 && git push origin v1.1.0`.
 
 Gotcha: `check-syntax.mjs` only scans `public/js/` and `server/` — files under `scripts/`
 are **not** syntax-checked, but they are still checked by TypeScript (`npm run check`).
