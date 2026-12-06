@@ -86,6 +86,7 @@ function errMsg(e) {
   status: HermesStatus | null
   stats: any
   hermesVersion: string
+  agentName: string
   sessions: Session[]
   sessionId: string | null
   storedId: string | null
@@ -108,6 +109,7 @@ const state = {
   status: null,
   stats: null,
   hermesVersion: '',
+  agentName: 'Hermes',
   sessions: [],
   sessionId: null,
   storedId: null,
@@ -197,6 +199,7 @@ async function onConnected() {
     const rd = $('#rd-vessel'); if (rd) rd.textContent = st.hermes_home ? st.hermes_home.split('/').pop() : 'Hermes'
     if (state.view === 'systems') renderView()
   } catch (e) { /* status is optional */ }
+  loadAgentIdentity()
   refreshSessions()
   if (!deepLinked) {
     deepLinked = true
@@ -218,8 +221,37 @@ async function resyncSession() {
     state.storedId = res.resumed || state.storedId
     if (res.info) state.info = res.info
     hydrateTranscript(res.messages || [])
-    if (state.view === 'comms') { renderTranscript(); paintSessionChrome(); scrollTranscript() }
+    if (state.view === 'comms') { renderTranscript(); renderToolActivity(); paintSessionChrome(); scrollTranscript() }
   } catch { /* keep the current transcript if the channel is gone */ }
+}
+
+// The agent's human name comes from the active Hermes profile: its presentation
+// `display_name`, else the Bot-Mode `bot_title`, else the profile id itself.
+async function loadAgentIdentity() {
+  try {
+    const active = await api('/api/profiles/active')
+    const activeName = (active && (active.active || active.current)) || ''
+    let label = activeName
+    try {
+      const list = await api('/api/profiles')
+      const profiles = /** @type {any[]} */((list && list.profiles) || [])
+      const prof = profiles.find((p) => p && p.name === activeName)
+      if (prof) label = prof.display_name || prof.bot_title || prof.name || label
+    } catch { /* profile list is optional */ }
+    applyAgentName(label)
+  } catch { /* keep the default name */ }
+}
+
+/**
+ * @param {string} [name]
+ */
+function applyAgentName(name) {
+  const label = String(name || '').trim() || 'Hermes'
+  state.agentName = label
+  const brand = document.querySelector('.brand__name'); if (brand) brand.textContent = label
+  const rd = $('#rd-vessel'); if (rd) rd.textContent = label
+  document.title = `${label} · LCARS Interface`
+  if (state.view === 'about') renderView()
 }
 
 // ── gateway events ──────────────────────────────────────────────────────────
@@ -551,10 +583,9 @@ function startTool(p) {
     status: 'run', startedAt: performance.now(),
   }
   state.tools.set(p.tool_id, card)
-  const holder = $('#transcript-inner')
-  const node = toolNode(card)
-  holder?.append(node)
-  scrollTranscript()
+  const holder = $('#toolfeed')
+  if (holder) holder.append(toolNode(card))
+  const sec = $('#tools'); if (sec) sec.style.display = ''
 }
 
 /**
@@ -568,10 +599,9 @@ function finishTool(p) {
     duration: p.duration_s, diff: p.inline_diff,
   })
   state.tools.set(p.tool_id, card)
-  const node = document.querySelector(`.tool[data-id="${cssEscape(p.tool_id)}"]`)
+  const node = document.querySelector(`#toolfeed .tool[data-id="${cssEscape(p.tool_id)}"]`)
   if (node) node.replaceWith(toolNode(card, true))
   $('#lamp-tools')?.classList.remove('on')
-  scrollTranscript()
 }
 
 /**
@@ -996,6 +1026,10 @@ function renderComms(main) {
         h('div', { class: 'panel__body' },
           h('div', { class: 'meter', id: 'meters' }),
           h('div', { class: 'feed', id: 'feed' }),
+          h('div', { class: 'tools', id: 'tools' },
+            h('div', { class: 'panel__label' }, 'Tool activity'),
+            h('div', { class: 'toolfeed', id: 'toolfeed' }),
+          ),
         ),
       ),
     ),
@@ -1003,6 +1037,7 @@ function renderComms(main) {
   renderTranscript()
   renderFeed()
   renderMeters()
+  renderToolActivity()
   paintModel()
   setBusy(state.streaming)
 }
@@ -1177,7 +1212,7 @@ function renderTranscript() {
   const holder = $('#transcript-inner')
   if (!holder) return
   holder.innerHTML = ''
-  if (!state.messages.length && !state.tools.size) {
+  if (!state.messages.length) {
     holder.append(h('div', { class: 'empty' },
       h('div', { class: 'warp' }, h('i'), h('i'), h('i'), h('i'), h('i')),
       h('h2', {}, 'Awaiting orders'),
@@ -1186,8 +1221,16 @@ function renderTranscript() {
     return
   }
   state.messages.forEach((m, i) => holder.append(messageNode(m, i)))
-  if (state.tools.size) holder.append(h('div', { class: 'panel__label', style: 'margin-top:8px' }, 'Tool activity'))
+}
+
+// Tool activity lives in the Telemetry column (not the chat transcript).
+function renderToolActivity() {
+  const holder = $('#toolfeed')
+  if (!holder) return
+  holder.textContent = ''
   for (const card of state.tools.values()) holder.append(toolNode(card, true))
+  const sec = $('#tools')
+  if (sec) sec.style.display = state.tools.size ? '' : 'none'
 }
 
 function renderFeed() {
@@ -1511,7 +1554,7 @@ function renderAbout(main) {
       h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Library Computer'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, VER)),
       h('div', { class: 'panel__body' }, h('div', { class: 'grid' },
         h('div', { class: 'stat' }, h('div', { class: 'stat__k' }, 'Interface'), h('div', { class: 'stat__v' }, 'LCARS'), h('div', { class: 'stat__note' }, 'Library Computer Access/Retrieval System')),
-        h('div', { class: 'stat lav' }, h('div', { class: 'stat__k' }, 'Agent'), h('div', { class: 'stat__v', html: esc(state.hermesVersion || 'Hermes') }), h('div', { class: 'stat__note' }, 'Hermes agent gateway')),
+        h('div', { class: 'stat lav' }, h('div', { class: 'stat__k' }, 'Agent'), h('div', { class: 'stat__v', html: esc(state.agentName) }), h('div', { class: 'stat__note' }, `Hermes agent gateway${state.hermesVersion ? ' · ' + state.hermesVersion : ''}`)),
         h('div', { class: 'stat blue' }, h('div', { class: 'stat__k' }, 'Transport'), h('div', { class: 'stat__v' }, 'JSON-RPC'), h('div', { class: 'stat__note' }, '/api/ws')),
         h('div', { class: 'stat teal' }, h('div', { class: 'stat__k' }, 'Privacy'), h('div', { class: 'stat__v' }, managed ? 'PROXIED' : 'DIRECT'), h('div', { class: 'stat__note' }, managed ? 'Token held by bridge' : 'Token in browser')),
         h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Enter transmit · Shift+Enter newline'), h('div', { class: 'stat__note' }, 'Nav: 1–5 below')),

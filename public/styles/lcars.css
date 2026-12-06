@@ -482,6 +482,11 @@ html, body {
 .feed__item--reasoning .feed__t { color: var(--mauve); }
 .feed__item--reasoning .feed__x { color: var(--lavender); font-style: italic; white-space: pre-wrap; }
 
+/* Tool activity lives in the Telemetry column, not the chat transcript. */
+.tools { border-top: 2px solid #1b1b2c; margin-top: 4px; padding: 8px 0 10px; }
+.tools .panel__label { display: block; padding: 0 12px 6px; }
+.toolfeed { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
+
 .meter { padding: 10px 14px; }
 .meter__row { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--text-dim); margin-bottom: 4px; }
 .meter__row b { color: var(--gold); }
