@@ -37,8 +37,11 @@ titles merged since the last `v…` tag (PR label `bug` → `### Fixed`, `enhanc
 → `### Added`, otherwise `### Changed`), commits that as "Bump version to X.Y.Z",
 tags `vX.Y.Z` and releases it through the release workflow. A merge without a
 release label changes nothing; a manual run of the "Auto version bump" workflow
-(Actions tab, default `build`) cuts a release without a PR. The bump bot is the
-only thing allowed to commit to `main` directly.
+(Actions tab, default `build`) cuts a release without a PR. The bot lands its
+bump as its own "Bump version to X.Y.Z" PR, runs `npm ci` + `npm test` itself and
+reports the required check on its commit (GitHub holds CI runs of bot-authored
+PRs, so a real check-run report is what unblocks the protected main) — its
+"commits directly to main" are only the tag push.
 
 To cut a release by hand instead: bump `version` and `CHANGELOG.md`, then
 `git tag v1.1.0 && git push origin v1.1.0`.
