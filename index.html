@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HERMES · LCARS Interface</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23000'/%3E%3Crect x='4' y='6' width='24' height='5' rx='2' fill='%23ff9900'/%3E%3Crect x='10' y='14' width='18' height='5' rx='2' fill='%23cc99cc'/%3E%3Crect x='4' y='22' width='20' height='5' rx='2' fill='%2399ccff'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/styles/lcars.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="app">
+        <!-- ── HEADER ─────────────────────────────────────────────── -->
+        <header class="head">
+          <div class="head__elbow"></div>
+          <div class="head__frame">
+            <div class="brand">
+              <span class="brand__name">Hermes</span>
+              <span class="brand__sub">LCARS · Agent Interface</span>
+            </div>
+            <div class="head__sep"></div>
+            <div class="head__readouts">
+              <div class="readout">
+                <span class="readout__k">Stardate</span>
+                <span class="readout__v mono" id="rd-stardate">—</span>
+              </div>
+              <div class="readout">
+                <span class="readout__k">Vessel</span>
+                <span class="readout__v" id="rd-vessel">—</span>
+              </div>
+              <div class="readout">
+                <span class="readout__k">Model</span>
+                <span class="readout__v mono" id="rd-model">—</span>
+              </div>
+              <div class="readout">
+                <span class="readout__k">Session</span>
+                <span class="readout__v mono" id="rd-session">—</span>
+              </div>
+            </div>
+            <div class="head__spacer"></div>
+            <div class="lamps">
+              <span class="lamp" id="lamp-link" title="Gateway link"></span>
+              <span class="lamp" id="lamp-busy" title="Agent activity"></span>
+              <span class="lamp" id="lamp-tools" title="Tool activity"></span>
+            </div>
+            <div class="head__sep"></div>
+            <div class="head__clock" id="rd-clock">--:--:--<br /><span id="rd-date">----</span></div>
+          </div>
+        </header>
+
+        <!-- ── RAIL ───────────────────────────────────────────────── -->
+        <nav class="rail">
+          <button class="nav nav--amber active" data-view="comms"><span>Comms</span><span class="nav__k">01 · Chat</span></button>
+          <button class="nav nav--blue" data-view="sessions"><span>Sessions</span><span class="nav__k">02 · Logs</span></button>
+          <button class="nav nav--lav" data-view="systems"><span>Systems</span><span class="nav__k">03 · Status</span></button>
+          <button class="nav nav--teal" data-view="models"><span>Model</span><span class="nav__k">04 · Crew</span></button>
+          <button class="nav nav--mauve" data-view="about"><span>About</span><span class="nav__k">05 · LCARS</span></button>
+          <div class="rail__spacer"></div>
+          <div class="rail__block" id="rail-status">
+            <b>Uplink</b>
+            Standby
+          </div>
+          <button class="nav nav--tomato" id="btn-connect"><span>Uplink</span><span class="nav__k">Connection</span></button>
+        </nav>
+
+        <!-- ── MAIN ───────────────────────────────────────────────── -->
+        <main class="main" id="main"></main>
+
+        <!-- ── FOOTER ─────────────────────────────────────────────── -->
+        <footer class="foot">
+          <span>LCARS <b id="ft-ver">v1.0</b></span>
+          <span>Hermes <b id="ft-hermes">—</b></span>
+          <span>Uplink <b id="ft-link">offline</b></span>
+          <span class="foot__spacer"></span>
+          <span id="ft-msg">Library Computer Access/Retrieval System</span>
+        </footer>
+      </div>
+
+      <div class="toasts" id="toasts"></div>
+    </div>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

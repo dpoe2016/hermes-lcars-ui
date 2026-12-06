@@ -1,0 +1,119 @@
+// rpc.js — JSON-RPC over WebSocket for the Hermes tui_gateway (/api/ws)
+//
+// Wire: newline-free JSON frames, {"jsonrpc":"2.0","id":n,"method":..,"params":..}
+// Server pushes events as {"jsonrpc":"2.0","method":"event","params":{"type","payload",...}}
+// The backend answers `gateway.ping` for liveness.
+
+const DEFAULT_TIMEOUT = 180_000
+const HEARTBEAT_MS = 15_000
+
+export class GatewayClient {
+  constructor({ url, onState, onEvent, onLog }) {
+    this.url = url
+    this.onState = onState || (() => {})
+    this.onEvent = onEvent || (() => {})
+    this.onLog = onLog || (() => {})
+    this.ws = null
+    this.seq = 0
+    this.pending = new Map()
+    this.state = 'idle'
+    this.attempt = 0
+    this.shouldReconnect = true
+    this.heartbeat = null
+    this.capabilities = {}
+  }
+
+  setState(s, detail) {
+    this.state = s
+    this.onState(s, detail)
+  }
+
+  connect() {
+    this.shouldReconnect = true
+    this._open()
+  }
+
+  disconnect() {
+    this.shouldReconnect = false
+    clearInterval(this.heartbeat)
+    try { this.ws?.close() } catch {}
+    this.setState('closed')
+  }
+
+  _open() {
+    this.setState('connecting')
+    let ws
+    try {
+      ws = new WebSocket(this.url)
+    } catch (err) {
+      this.setState('error', String(err))
+      return this._scheduleReconnect()
+    }
+    this.ws = ws
+
+    ws.onopen = () => {
+      this.attempt = 0
+      this.setState('open')
+      clearInterval(this.heartbeat)
+      this.heartbeat = setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify({ jsonrpc: '2.0', id: `ping-${++this.seq}`, method: 'gateway.ping', params: {} })) } catch {}
+        }
+      }, HEARTBEAT_MS)
+    }
+    ws.onmessage = (ev) => this._onFrame(ev.data)
+    ws.onerror = () => {}
+    ws.onclose = (ev) => {
+      clearInterval(this.heartbeat)
+      for (const [, p] of this.pending) p.reject({ code: -32000, message: `gateway ${ev.code} ${ev.reason || 'closed'}` })
+      this.pending.clear()
+      if (this.shouldReconnect) this._scheduleReconnect(ev.code)
+      else this.setState('closed')
+    }
+  }
+
+  _scheduleReconnect(code) {
+    if (!this.shouldReconnect) return
+    this.attempt += 1
+    const delay = Math.min(500 * 2 ** (this.attempt - 1), 8000)
+    this.setState('reconnecting', { attempt: this.attempt, delay, code })
+    setTimeout(() => this.shouldReconnect && this._open(), delay)
+  }
+
+  _onFrame(data) {
+    let msg
+    try { msg = JSON.parse(data) } catch { this.onLog('protocol_error', String(data).slice(0, 200)); return }
+
+    if (msg.id !== undefined && (('result' in msg) || ('error' in msg))) {
+      const p = this.pending.get(msg.id)
+      if (!p) return
+      this.pending.delete(msg.id)
+      clearTimeout(p.timer)
+      if (msg.error) p.reject(msg.error)
+      else p.resolve(msg.result)
+      return
+    }
+    if (msg.method === 'event' && msg.params) {
+      const { type, payload } = msg.params
+      if (type === 'gateway.ready') {
+        this.capabilities = payload || {}
+        this.onLog('ready', payload ? 'gateway.ready' : '')
+      }
+      this.onEvent(type, payload || {}, msg.params)
+    }
+  }
+
+  request(method, params = {}, timeout = DEFAULT_TIMEOUT) {
+    return new Promise((resolve, reject) => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        reject({ code: -32000, message: 'gateway not connected' })
+        return
+      }
+      const id = ++this.seq
+      const timer = setTimeout(() => { this.pending.delete(id); reject({ code: -32001, message: `timeout: ${method}` }) }, timeout)
+      this.pending.set(id, { resolve, reject, timer })
+      try { this.ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params })) }
+      catch (err) { clearTimeout(timer); this.pending.delete(id); reject({ code: -32002, message: String(err) }) }
+    })
+  }
+}
