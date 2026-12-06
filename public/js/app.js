@@ -591,6 +591,18 @@ const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecogni
 let recognition = null
 let listening = false
 
+function updateVoiceUi(active) {
+  const btn = $('#btn-voice')
+  const composer = document.querySelector('.composer')
+  const hint = document.querySelector('.composer__hint')
+  if (btn) {
+    btn.classList.toggle('listening', active)
+    btn.textContent = active ? 'Listening…' : 'Voice'
+  }
+  if (composer) composer.classList.toggle('listening', active)
+  if (hint) hint.textContent = active ? 'listening…' : 'Enter ↵'
+}
+
 function toggleVoice() {
   if (!SpeechRecognition) { toast('Voice input is not supported in this browser', 'err'); return }
   if (!recognition) {
@@ -600,14 +612,11 @@ function toggleVoice() {
     recognition.lang = navigator.language || 'en-US'
     recognition.onstart = () => {
       listening = true
-      $('#btn-voice')?.classList.add('listening')
-      document.querySelector('.composer')?.classList.add('listening')
-      feedPush('status', 'Voice input active')
+      updateVoiceUi(true)
     }
     recognition.onend = () => {
       listening = false
-      $('#btn-voice')?.classList.remove('listening')
-      document.querySelector('.composer')?.classList.remove('listening')
+      updateVoiceUi(false)
     }
     recognition.onresult = (event) => {
       const ta = $('#composer-input')
@@ -634,7 +643,8 @@ function toggleVoice() {
     }
   }
   if (listening) { recognition.stop(); return }
-  try { recognition.start() } catch (e) { toast('Could not start voice input', 'err') }
+  updateVoiceUi(true)
+  try { recognition.start() } catch (e) { toast('Could not start voice input', 'err'); updateVoiceUi(false) }
 }
 
 function stopVoice() {
