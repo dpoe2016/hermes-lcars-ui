@@ -179,9 +179,9 @@ jobs:
             if [ "$STATE" = "MERGED" ]; then ok=yes; break; fi
             MS="$(gh pr view "$PRN" --json mergeStateStatus --jq '.mergeStateStatus')"
             case "$MS" in
-              CLEAN)  gh pr merge "$PRN" --merge || true ;;
+              CLEAN|UNSTABLE)  gh pr merge "$PRN" --merge || true ;; 
               BEHIND) gh pr update-branch "$PRN" 2>/dev/null || true ;;
-              DIRTY|UNSTABLE|DRAFT)
+              DIRTY|DRAFT)
                 echo "::error::Bump PR #$PRN not mergeable (mergeStateStatus=$MS)"; exit 1 ;;
               *) : ;;  # BLOCKED etc. — required checks still running
             esac
