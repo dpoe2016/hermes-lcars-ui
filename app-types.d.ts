@@ -40,6 +40,8 @@ interface Message {
   ts?: number
   status?: string
   name?: string
+  /** Replay guard: position in `text` up to which re-sent delta chunks are consumed. */
+  replayPos?: number
 }
 
 interface ToolCard {
