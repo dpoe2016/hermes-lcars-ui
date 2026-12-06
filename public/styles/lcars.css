@@ -451,6 +451,15 @@ html, body {
 .composer textarea::placeholder { color: #6b5a3a; letter-spacing: 0.06em; }
 .composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: flex-end; flex: none; }
 .composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: flex-end; padding-bottom: 4px; }
+.composer__actions .btn.listening {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+  animation: pulse 1.2s ease-in-out infinite;
+  box-shadow: 0 0 12px var(--red);
+}
+.composer.listening .composer__field { border-color: var(--red); box-shadow: 0 0 0 2px rgba(204, 68, 68, 0.25) inset; }
+.composer.listening .composer__field::before { background: var(--red); }
 .composer.drag .composer__field { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(102, 204, 255, 0.25) inset; }
 .composer.drag .composer__field::before { background: var(--cyan); }
 .composer__atts { display: none; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0 20px; }
