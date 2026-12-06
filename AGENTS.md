@@ -92,6 +92,9 @@ requires Origin to match Host) and appends `?token=` for the loopback upgrade ga
 
 ## Conventions
 
+- **Always work in a feature or fix branch — never commit to `main` directly.** Every
+  change (feature or fix) is made on its own branch off `main` (named `feat/…` or
+  `fix/…`) and landed via a PR. Do not push to `main` directly.
 - **Everything is LCARS — this is a hard rule, not a preference.** Any UI you add
   (view, control, list, table, icon, toggle, badge, empty state, …) must look and behave
   like the rest of the console. Reuse the design system in `public/styles/lcars.css`:
@@ -107,5 +110,5 @@ requires Origin to match Host) and appends `?token=` for the loopback upgrade ga
 - Never expose the dashboard session token to the browser; it stays in the bridge.
 - Node ≥ 18. `screenshot.mjs` needs Chrome; its lookup is macOS-centric, so on Linux set
   `CHROME_PATH`.
-- Branch from `main`, run `npm test` (must pass), open a PR from the template. Commit
-  messages are imperative sentence case with no prefix (e.g. "Fix telemetry meters").
+- Run `npm test` (must pass) before opening a PR from the template. Commit messages are
+  imperative sentence case with no prefix (e.g. "Fix telemetry meters").
