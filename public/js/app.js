@@ -250,9 +250,36 @@ function applyAgentName(name) {
   state.agentName = label
   const brand = document.querySelector('.brand__name'); if (brand) brand.textContent = label
   const rd = $('#rd-vessel'); if (rd) rd.textContent = label
-  document.title = `${label} · LCARS Interface`
+  refreshTitle()
   if (state.view === 'about') renderView()
 }
+
+// ── completion notifications (PWA) ──────────────────────────────────────────
+let unread = 0
+function refreshTitle() {
+  document.title = `${unread ? `(${unread}) ` : ''}${state.agentName} · LCARS Interface`
+}
+function updateBadge() {
+  const nav = /** @type {any} */(navigator)
+  try { if (unread) nav.setAppBadge?.(unread); else nav.clearAppBadge?.() } catch { /* unsupported */ }
+}
+function clearUnread() {
+  if (unread) { unread = 0; refreshTitle(); updateBadge() }
+}
+/** @param {string} summary */
+function notifyTurn(summary) {
+  unread += 1
+  refreshTitle()
+  updateBadge()
+  try {
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(state.agentName || 'Hermes', { body: String(summary || 'Reply ready').slice(0, 140), tag: 'lcars-turn', icon: '/icon-192.png' })
+      n.onclick = () => { try { window.focus() } catch { /* ignore */ } n.close() }
+    }
+  } catch { /* notifications unavailable */ }
+}
+window.addEventListener('focus', clearUnread)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) clearUnread() })
 
 // ── gateway events ──────────────────────────────────────────────────────────
 /**
@@ -569,6 +596,7 @@ function finishAssistant(payload) {
   if (payload.usage) { state.usage = { ...(state.usage || {}), usage: payload.usage }; renderMeters() }
   setBusy(false)
   scrollTranscript()
+  if (document.hidden) notifyTurn(m && m.text ? m.text : '')
 }
 
 /**
@@ -662,7 +690,7 @@ function messageNode(m, index) {
     h('div', { class: 'msg__head' },
       h('span', { class: 'msg__who' }, who),
       h('span', { class: 'msg__meta' }, `${timeOf(m.ts || 0)} · ${isUser ? 'inbound' : 'reply'}`),
-      !isUser && !isSystem ? copyBtn(m.text) : '',
+      !isUser && !isSystem ? h('span', { class: 'msg__btns' }, copyBtn(m.text), speakBtn(m.text)) : '',
     ),
     body,
   ]
@@ -674,7 +702,39 @@ function messageNode(m, index) {
  * @returns {HTMLElement}
  */
 function copyBtn(text) {
-  return h('button', { class: 'iconbtn', title: 'Copy', style: 'width:26px;height:22px;font-size:12px', onclick: () => copy(text || '') }, '⧉')
+  return h('button', { class: 'msgbtn', title: 'Copy', onclick: () => copy(text || '') }, 'Copy')
+}
+
+/** @type {HTMLAudioElement | null} */
+let speakAudio = null
+
+/**
+ * @param {string} [text]
+ * @returns {HTMLElement}
+ */
+function speakBtn(text) {
+  return h('button', { class: 'msgbtn msgbtn--speak', title: 'Read aloud (Hermes TTS)', onclick: () => speakText(text || '') }, 'Speak')
+}
+
+/**
+ * @param {string} text
+ */
+async function speakText(text) {
+  const t = String(text || '').trim()
+  if (!t) return
+  if (demo) { toast('Speak is unavailable in demo mode'); return }
+  try {
+    if (speakAudio) { speakAudio.pause(); speakAudio = null }
+    // Clean the markdown-ish text down to something TTS reads well.
+    const plain = t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_`#>]/g, '').slice(0, 8000)
+    const res = await api('/api/audio/speak', { method: 'POST', body: JSON.stringify({ text: plain }) })
+    const url = res && res.data_url
+    if (!url) { toast('Speech synthesis returned no audio', 'err'); return }
+    speakAudio = new Audio(url)
+    speakAudio.play().catch(() => toast('Could not play audio', 'err'))
+  } catch (e) {
+    toast(`Speak failed: ${errMsg(e)}`, 'err')
+  }
 }
 
 /**
@@ -930,6 +990,7 @@ async function send() {
   const typed = ta.value.trim()
   const atts = state.attachments
   if (!typed && !atts.length) return
+  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission() } catch { /* ignore */ }
   if (!state.sessionId) {
     await newSession()
     if (!state.sessionId) return
@@ -938,6 +999,9 @@ async function send() {
   const displayText = typed || atts.map((a) => a.name).join(', ')
   ta.value = ''
   autoGrow(ta)
+  saveDraft('')
+  if (typed) { inputHistory.push(typed); if (inputHistory.length > 50) inputHistory.shift() }
+  historyIndex = -1
   state.attachments = []
   renderAttachments()
   state.messages.push({ role: 'user', text: displayText, ts: Date.now() / 1000 })
@@ -1045,11 +1109,44 @@ function renderComms(main) {
 /**
  * @returns {HTMLElement}
  */
+// ── composer draft + history ────────────────────────────────────────────────
+const DRAFT_PREFIX = 'hermes.draft:'
+/** @type {string[]} */
+let inputHistory = []
+let historyIndex = -1
+
+function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId || 'new') }
+/** @param {string} v */
+function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
+
 function composer() {
   const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line · drop or paste files)' }))
-  ta.addEventListener('input', () => autoGrow(ta))
+  try { ta.value = localStorage.getItem(draftKey()) || '' } catch { /* private mode */ }
+  autoGrow(ta)
+  /** @type {ReturnType<typeof setTimeout> | 0} */
+  let draftTimer = 0
+  ta.addEventListener('input', () => {
+    autoGrow(ta)
+    if (draftTimer) clearTimeout(draftTimer)
+    draftTimer = setTimeout(() => saveDraft(ta.value), 250)
+  })
   ta.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || !e.shiftKey)) { e.preventDefault(); send(); return }
+    if (e.key === 'ArrowUp' && ta.selectionStart === 0 && !ta.value.includes('\n')) {
+      if (!inputHistory.length) return
+      e.preventDefault()
+      historyIndex = historyIndex === -1 ? inputHistory.length - 1 : Math.max(0, historyIndex - 1)
+      ta.value = inputHistory[historyIndex]
+      ta.selectionStart = ta.selectionEnd = ta.value.length
+      return
+    }
+    if (e.key === 'ArrowDown' && historyIndex >= 0) {
+      e.preventDefault()
+      historyIndex += 1
+      if (historyIndex >= inputHistory.length) { historyIndex = -1; ta.value = '' }
+      else ta.value = inputHistory[historyIndex]
+      ta.selectionStart = ta.selectionEnd = ta.value.length
+    }
   })
   ta.addEventListener('paste', (/** @type {ClipboardEvent} */ e) => {
     const files = dataFiles(e.clipboardData)
@@ -1335,6 +1432,13 @@ function renderSystems(main) {
     card('Disk', st.disk ? `${st.disk.used_percent}%` : '—', st.disk ? `${fmtNum(st.disk.free_mb)} MB free` : '', st.disk && st.disk.pressure !== 'ok' ? '' : 'teal'),
     card('Profiles', esc((st.profiles || []).join(', ') || '—'), st.gateway_mode || '', 'lav'),
   )
+  // Gateway messaging-platform connections (from /api/status).
+  const platforms = st.gateway_platforms || {}
+  for (const [pname, info] of Object.entries(platforms)) {
+    const pstate = (info && info.state) || 'unknown'
+    const ok = pstate === 'connected'
+    wrap.append(card(pname, ok ? 'CONNECTED' : esc(String(pstate).toUpperCase()), (info && info.error_message) || '', ok ? 'green' : ''))
+  }
   const logFiles = ['agent', 'errors', 'gateway', 'gui', 'desktop', 'mcp']
   const logSelect = h('select', { id: 'sys-log-file', title: 'Log file', onchange: () => loadHermesLog() },
     ...logFiles.map((f) => h('option', { value: f }, f)),
@@ -1348,6 +1452,10 @@ function renderSystems(main) {
       h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Systems status'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, st.connection || 'local')),
       h('div', { class: 'panel__body' }, wrap),
     ),
+    h('section', { class: 'panel', style: 'flex:none; max-height:240px' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Cron jobs'), h('span', { class: 'panel__spacer' }), h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadCronJobs() }, 'Refresh')),
+      h('div', { class: 'panel__body' }, h('div', { class: 'cronlist', id: 'cron-list' }, 'loading…')),
+    ),
     h('section', { class: 'panel', style: 'flex:1; min-height:0' },
       h('div', { class: 'panel__bar' },
         h('span', { class: 'panel__tag' }, 'Hermes log'),
@@ -1359,8 +1467,56 @@ function renderSystems(main) {
     ),
   )
   loadHermesLog()
+  loadCronJobs()
   if (sysLogTimer) clearInterval(sysLogTimer)
-  sysLogTimer = setInterval(() => loadHermesLog(), 5000)
+  sysLogTimer = setInterval(() => { loadHermesLog(); loadCronJobs() }, 5000)
+}
+
+// Cron jobs via the backend's `GET /api/cron/jobs` (proxied by the bridge).
+async function loadCronJobs() {
+  const box = $('#cron-list')
+  if (!box) return
+  if (demo) { box.textContent = ''; box.append(h('div', { class: 'syslog__empty' }, '(demo mode — cron unavailable)')); return }
+  try {
+    const res = await api('/api/cron/jobs?profile=all')
+    const jobs = Array.isArray(res) ? res : (res && res.jobs) || []
+    box.textContent = ''
+    if (!jobs.length) { box.append(h('div', { class: 'syslog__empty' }, '(no cron jobs)')); return }
+    for (const j of jobs) box.append(cronRow(j))
+  } catch (e) {
+    box.textContent = ''
+    box.append(h('div', { class: 'syslog__empty' }, `Could not load cron: ${errMsg(e)}`))
+  }
+}
+
+/**
+ * @param {any} j
+ * @returns {HTMLElement}
+ */
+function cronRow(j) {
+  const enabled = j.enabled !== false
+  const state = j.state || (enabled ? 'scheduled' : 'paused')
+  const meta = `${j.next_run_at ? 'next ' + relTime(j.next_run_at) : '—'}${j.last_status ? ' · last ' + j.last_status : ''}`
+  return h('div', { class: 'cronrow' },
+    h('span', { class: 'cronrow__name', title: j.name || j.id }, j.name || j.id),
+    h('span', { class: 'cronrow__sched' }, j.schedule_display || (j.schedule && j.schedule.display) || ''),
+    h('span', { class: `badge ${enabled ? '' : 'off'}` }, state),
+    h('span', { class: 'cronrow__meta' }, meta),
+    h('button', { class: 'btn btn--sm btn--ghost', onclick: () => cronAction(j.id, enabled ? 'pause' : 'resume') }, enabled ? 'Pause' : 'Resume'),
+    h('button', { class: 'btn btn--sm btn--blue', onclick: () => cronAction(j.id, 'trigger') }, 'Run'),
+  )
+}
+
+/**
+ * @param {string} id
+ * @param {string} action
+ */
+async function cronAction(id, action) {
+  try {
+    await api(`/api/cron/jobs/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: '{}' })
+    toast(`Cron ${action}: ${id}`, 'ok')
+    loadCronJobs()
+  } catch (e) { toast(`Cron ${action} failed: ${errMsg(e)}`, 'err') }
 }
 
 // Tail the Hermes logs via the backend's `GET /api/logs` (proxied by the bridge).
@@ -1705,6 +1861,45 @@ function openConnect() {
   renderList()
 }
 
+// ── agent profile switcher ──────────────────────────────────────────────────
+async function openProfiles() {
+  if (demo) { toast('Profiles are unavailable in demo mode'); return }
+  /** @type {any[]} */
+  let list = []
+  try {
+    const res = await api('/api/profiles')
+    list = (res && res.profiles) || []
+  } catch (e) { toast(`Could not load profiles: ${errMsg(e)}`, 'err'); return }
+  const cur = state.agentName
+  const rows = list.map((p) => h('button', { class: `conn-card${(p.name === cur || p.display_name === cur) ? ' cur' : ''}`, title: p.name, onclick: () => selectProfile(p.name) },
+    h('span', { class: 'conn-card__name' }, p.display_name || p.name),
+    h('span', { class: 'conn-card__gw' }, `${p.name}${p.model ? ' · ' + p.model : ''}`),
+  ))
+  const scrim = h('div', { class: 'scrim', id: 'profiles-scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) scrim.remove() } },
+    h('div', { class: 'modal' },
+      h('div', { class: 'modal__bar' }, 'Agent profile'),
+      h('div', { class: 'modal__body' },
+        h('div', { class: 'conn-list' }, ...(rows.length ? rows : [h('div', { class: 'hint' }, 'No profiles found.')])),
+        h('div', { class: 'hint' }, 'Selecting a profile sets the sticky active profile — used by new sessions and CLI/gateway runs. Restart the bridge to run the dashboard under it.'),
+        h('div', { class: 'modal__actions' }, h('button', { class: 'btn btn--ghost', onclick: () => scrim.remove() }, 'Close')),
+      ),
+    ),
+  )
+  document.body.append(scrim)
+}
+
+/**
+ * @param {string} name
+ */
+async function selectProfile(name) {
+  try {
+    await api('/api/profiles/active', { method: 'POST', body: JSON.stringify({ name }) })
+    document.getElementById('profiles-scrim')?.remove()
+    await loadAgentIdentity()
+    toast(`Active profile set to ${name}`, 'ok')
+  } catch (e) { toast(`Could not set profile: ${errMsg(e)}`, 'err') }
+}
+
 function reconnect() {
   gw.disconnect()
   gw.url = wsUrl()
@@ -1749,7 +1944,12 @@ tick()
 const ftVer = $('#ft-ver'); if (ftVer) ftVer.textContent = `${VER}${managed ? ' · bridge' : ''}`
 document.querySelectorAll('.nav[data-view]').forEach((n) => n.addEventListener('click', () => setView((/** @type {HTMLElement} */(n)).dataset.view || 'comms')))
 $('#btn-connect')?.addEventListener('click', openConnect)
+document.querySelector('.brand')?.addEventListener('click', openProfiles)
 window.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+  if (e.key === 'Escape') {
+    const scrim = document.getElementById('connect-scrim')
+    if (scrim) { scrim.remove(); return }
+  }
   const target = e.target
   if (target instanceof HTMLElement && target.matches('input, textarea')) return
   /** @type {Record<string, string>} */

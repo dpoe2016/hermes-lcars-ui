@@ -36,6 +36,7 @@ bundles the running code.
   `tool.complete`), a live telemetry feed, and context/token meters.
 - **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
 - **Systems** — gateway status and health (`/api/status`), disk and profile readouts,
+  gateway messaging-platform connections, cron jobs (`/api/cron/jobs`, run/pause/resume),
   plus a live tail of the Hermes logs (`/api/logs`, selectable file, newest first,
   auto-refresh).
 - **Model** — provider and model manifest (`model.options`).
@@ -43,7 +44,13 @@ bundles the running code.
   staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.
 - **Voice** — record the microphone (`MediaRecorder`) and have the backend transcribe it
   (`POST /api/audio/transcribe`, proxied by the bridge) into the composer; works in any
-  browser, no browser speech keys required.
+  browser, no browser speech keys required. Assistant replies can be read aloud via
+  Hermes TTS (`POST /api/audio/speak`).
+- **Notifications** — background tabs get a Web Notification + app badge when a turn
+  finishes.
+- **Composer** — draft autosave per session, `↑`/`↓` input history, `Ctrl/Cmd+Enter` to send.
+- **Profiles** — the header shows the active agent name (from the Hermes profile); click it
+  to switch the sticky active profile.
 - **Installable / mobile** — a web app manifest plus an app-shell service worker make the
   UI installable (Add to Home Screen / PWA, standalone); the layout adapts down to iPad
   and phone widths (the nav rail becomes a bottom tab bar).

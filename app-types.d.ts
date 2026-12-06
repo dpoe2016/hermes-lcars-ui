@@ -19,6 +19,7 @@ interface HermesStatus {
   profiles?: string[]
   hermes_home?: string
   connection?: string
+  gateway_platforms?: Record<string, { state?: string; error_message?: string | null }>
   disk?: { used_percent: number; free_mb: number; pressure: string }
   auth_required?: boolean
 }

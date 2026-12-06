@@ -179,12 +179,15 @@ export function shortId(id) {
 export function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)) }
 
 /**
+ * Grow a textarea to fit its content, capped so it never dominates the layout.
+ * Without an explicit `max`, the cap tracks the viewport (~40%, up to 320px).
  * @param {HTMLTextAreaElement} ta
  * @param {number} [max]
  */
-export function autoGrow(ta, max = 180) {
+export function autoGrow(ta, max = 0) {
+  const cap = max || Math.min(Math.round(window.innerHeight * 0.4), 320)
   ta.style.height = 'auto'
-  ta.style.height = Math.min(ta.scrollHeight, max) + 'px'
+  ta.style.height = Math.min(ta.scrollHeight, cap) + 'px'
 }
 
 /**
