@@ -6,57 +6,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+A Star Trek LCARS operator console for the Hermes agent gateway. Zero runtime
+dependencies, no bundler, no build step — plain browser ES modules + one Node bridge.
+
 ### Added
 
-- File attachments in the Comms composer: attach button, drag-and-drop and
-  clipboard paste, staged through `image.attach_bytes` (images) or `file.attach`
-  (other files) over `/api/ws`, with removable chips before transmit.
-- Server→client requests: the interface now advertises `client.capabilities`
-  (`server_requests`) and answers the gateway's `approval`, `clarify` and
-  one-string (`sudo`/`secret`/`vault.*`) requests with in-app cards, instead of
-  silently letting them time out.
-- The **Model** view is interactive: pick a provider/model to set the default
-  (`POST /api/model/set`) and hot-swap the open channel (`/model …` via
-  `slash.exec`).
-- A wildcard bridge bind (`--host 0.0.0.0`) is now dual-stack (IPv4 + IPv6), so
-  IPv6/hostname LAN clients reach the interface too.
+- **Interface** — LCARS (Star Trek TNG) shell with five views:
+  - **Comms**: streaming transcript, reasoning streamed into the telemetry feed,
+    live telemetry feed, and context/token meters.
+  - **Sessions**: browse and reopen stored sessions.
+  - **Systems**: gateway status/health, disk and profile readouts, gateway
+    messaging-platform connections, cron jobs (`/api/cron/jobs`), and a live tail
+    of the Hermes logs (`/api/logs`).
+  - **Model**: interactive provider/model manifest (set default + hot-swap).
+  - **About**.
+- **Zero-dependency bridge** (`server/bridge.mjs`): static server + REST/WebSocket
+  proxy that holds the dashboard session token server-side; optional `--spawn` to
+  launch `hermes dashboard`, LAN access gate (auto access code on non-loopback
+  binds), optional HTTPS (`--tls`), and a dual-stack wildcard bind.
+- **JSON-RPC WebSocket client** for the Hermes `tui_gateway` (`/api/ws`) with
+  reconnect/backoff and a `gateway.ping` heartbeat.
+- **Voice input** — record with `MediaRecorder` in any browser and transcribe
+  server-side via `POST /api/audio/transcribe` (proxied by the bridge); no browser
+  speech keys required. Transcripts are inserted into the composer.
+- **Read aloud** — assistant replies can be spoken via Hermes TTS
+  (`POST /api/audio/speak`).
+- **Notifications** — background tabs get a Web Notification + app badge when a
+  turn finishes.
+- **Agent/profile name** — the header shows the active Hermes profile's display
+  name (falling back to the profile id); click it to switch the sticky active
+  profile.
+- **Attachments** — attach/drag-drop/paste files and images into a turn
+  (`image.attach_bytes` / `file.attach`).
+- **Server→client requests** — answers `approval`, `clarify` and one-string
+  (`sudo`/`secret`/`vault.*`) requests with in-app cards instead of letting them
+  time out.
+- **PWA / mobile** — web app manifest + app-shell service worker (installable,
+  standalone); responsive layout down to iPad/phone (bottom tab bar).
+- **Composer** — per-session draft autosave, `↑`/`↓` input history, `Ctrl/Cmd+Enter`.
+- **Demo mode** (`?demo=1`) with synthetic data for offline previews/screenshots.
+- Dev-time **TypeScript checking over JSDoc** (`tsc --noEmit`, no build step).
+- Dev scripts (`check-syntax.mjs`, `screenshot.mjs`), keyboard shortcuts (`1`–`5`),
+  and deep links (`?session=`, `?new=1`, `?view=`).
 
 ### Changed
 
-- Reasoning (thinking) now streams into the telemetry feed instead of appearing
-  as an inline block under each reply; also handles `reasoning.available` from
-  non-streaming providers.
-- On reconnect the interface re-advertises its capabilities and re-resumes the
-  open channel to pick up anything missed while offline.
+- Reasoning (thinking) streams into the telemetry feed instead of an inline block.
+- **Tool activity** is shown in the telemetry panel, not the chat transcript.
+- On reconnect the interface re-advertises capabilities and re-resumes the channel.
+- Static asset paths are **relative** so the UI also works under a sub-path
+  (e.g. the GitHub Pages demo).
+- Hermes-log viewer shows the **newest entries first**, with level colouring.
 
 ### Fixed
 
-- Telemetry meters (context, input/output tokens, API calls) now read the
-  gateway's actual `Usage` keys (`context_used`/`context_max`/`input`/`output`/
-  `calls`) instead of the deprecated `*_tokens` names, so they update live.
-- The telemetry feed no longer fills with empty `{}` rows from housekeeping
-  events (e.g. `skills.changed`, `cron.changed`).
-- Screenshots copied to the clipboard paste correctly (read from
-  `clipboardData.items`, not only `.files`).
+- Telemetry meters read the gateway's actual `Usage` keys (context, input/output
+  tokens, API calls).
+- The telemetry feed no longer fills with empty `{}` rows from housekeeping events.
+- Clipboard screenshots paste correctly (read from `clipboardData.items`).
+- Empty assistant turns (only reasoning/tool calls) no longer leave blank chat bubbles.
+- `request.cancel` closes the pending card instead of throwing.
+- Transcription errors surface the backend's message.
 
-## [1.0.0] - 2026-12-06
-
-### Added
-
-- LCARS (Star Trek TNG) interface for the Hermes agent:
-  - **Comms** view: streaming transcript, inline reasoning, collapsible tool-call
-    cards, live telemetry feed, and context/token meters.
-  - **Sessions** view: browse and reopen stored sessions.
-  - **Systems** view: gateway status and health readouts.
-  - **Model** view: provider and model manifest.
-  - **About** view.
-- Zero-dependency Node **bridge** (`server/bridge.mjs`): static server plus REST
-  and WebSocket proxy that holds the dashboard session token server-side, with an
-  optional `--spawn` to launch `hermes dashboard`.
-- JSON-RPC WebSocket client for the Hermes `tui_gateway` (`/api/ws`) with
-  reconnect/backoff and `gateway.ping` heartbeat.
-- Offline **demo mode** (`?demo=1`) with synthetic data for screenshots/preview.
-- Dev scripts: `check-syntax.mjs`, `screenshot.mjs` (DevTools Protocol).
-- Keyboard shortcuts (`1`–`5`), deep links (`?session=`, `?new=1`, `?view=`).
-
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/dpoe2016/hermes-lcars-ui/releases/tag/v1.0.0
