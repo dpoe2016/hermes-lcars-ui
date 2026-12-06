@@ -1,6 +1,7 @@
 # HERMES · LCARS Interface
 
 [![CI](https://github.com/dpoe2016/hermes-lcars-ui/actions/workflows/ci.yml/badge.svg)](https://github.com/dpoe2016/hermes-lcars-ui/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/demo-live-brightgreen.svg)](https://dpoe2016.github.io/hermes-lcars-ui/?demo=1)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen.svg)](#why)
 [![Node ≥ 18](https://img.shields.io/badge/node-%E2%89%A518-339933.svg)](https://nodejs.org)
@@ -8,6 +9,16 @@
 A **Star Trek LCARS** (Library Computer Access/Retrieval System) operator console for
 the [Hermes](https://hermes.nousresearch.com) agent. Amber pills, elbow frames,
 stardates and telemetry — wrapping a real, working connection to the Hermes gateway.
+
+<h3 align="center">
+  ▶ <a href="https://dpoe2016.github.io/hermes-lcars-ui/?demo=1">Try the live demo — no backend required</a>
+</h3>
+
+<p align="center">
+  <a href="https://dpoe2016.github.io/hermes-lcars-ui/?demo=1">
+    <img src="docs/screenshots/hero.png" alt="Hermes LCARS Interface" width="820">
+  </a>
+</p>
 
 ![Comms](docs/lcars-comms.png)
 
@@ -25,8 +36,9 @@ no bundler; plain ES modules + a small Node bridge). Easy to read, easy to audit
 TypeScript is used only as a dev-time type checker over JSDoc — it never compiles or
 bundles the running code.
 
-> **Try it without Hermes:** open the app with [`?demo=1`](#demo-mode) to see the
-> full interface rendered from synthetic data — no backend required.
+> **Try it without Hermes:** open the [live demo](https://dpoe2016.github.io/hermes-lcars-ui/?demo=1)
+> (or run with [`?demo=1`](#demo-mode)) to see the full interface rendered from
+> synthetic data — no backend required.
 
 ## Features
 
