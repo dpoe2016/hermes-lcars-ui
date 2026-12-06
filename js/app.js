@@ -586,6 +586,56 @@ function updateSessionTitle(sid, title) {
   if (state.view === 'sessions') renderView()
 }
 
+// ── voice input ─────────────────────────────────────────────────────────────
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+let recognition = null
+let listening = false
+
+function toggleVoice() {
+  if (!SpeechRecognition) { toast('Voice input is not supported in this browser', 'err'); return }
+  if (!recognition) {
+    recognition = new SpeechRecognition()
+    recognition.continuous = true
+    recognition.interimResults = true
+    recognition.lang = navigator.language || 'en-US'
+    recognition.onstart = () => {
+      listening = true
+      $('#btn-voice')?.classList.add('listening')
+      document.querySelector('.composer')?.classList.add('listening')
+      feedPush('status', 'Voice input active')
+    }
+    recognition.onend = () => {
+      listening = false
+      $('#btn-voice')?.classList.remove('listening')
+      document.querySelector('.composer')?.classList.remove('listening')
+    }
+    recognition.onresult = (event) => {
+      const ta = $('#composer-input')
+      if (!ta) return
+      let final = ''
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) final += event.results[i][0].transcript
+      }
+      if (!final) return
+      const prefix = ta.value && !ta.value.endsWith(' ') ? ta.value + ' ' : ta.value
+      ta.value = prefix + final.trim() + ' '
+      autoGrow(ta)
+      ta.focus()
+    }
+    recognition.onerror = (event) => {
+      if (event.error === 'no-speech' || event.error === 'aborted') return
+      toast(`Voice input error: ${event.error}`, 'err')
+      try { recognition.stop() } catch {}
+    }
+  }
+  if (listening) { recognition.stop(); return }
+  try { recognition.start() } catch (e) { toast('Could not start voice input', 'err') }
+}
+
+function stopVoice() {
+  if (recognition && listening) try { recognition.stop() } catch {}
+}
+
 // ── composer ────────────────────────────────────────────────────────────────
 async function send() {
   const ta = $('#composer-input')
@@ -593,6 +643,7 @@ async function send() {
   const typed = ta.value.trim()
   const atts = state.attachments
   if (!typed && !atts.length) return
+  stopVoice()
   if (!state.sessionId) {
     await newSession()
     if (!state.sessionId) return
@@ -697,6 +748,8 @@ function composer() {
   const picker = h('input', { id: 'composer-file', type: 'file', multiple: '', style: 'display:none' })
   picker.addEventListener('change', () => { attachFiles(picker.files); picker.value = '' })
 
+  const hasVoice = Boolean(SpeechRecognition)
+
   const el = h('div', { class: 'composer' },
     h('div', { class: 'composer__field' },
       h('div', { class: 'composer__atts', id: 'composer-atts' }),
@@ -704,6 +757,7 @@ function composer() {
     ),
     h('div', { class: 'composer__actions' },
       h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach files', onclick: () => picker.click() }, 'Attach'),
+      hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input', onclick: toggleVoice }, 'Voice') : '',
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),
