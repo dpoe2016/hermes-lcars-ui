@@ -2012,8 +2012,19 @@ function paintFilePreview() {
     ),
   )
   if (p.mime.startsWith('image/')) box.append(h('img', { class: 'filepreview__img', src: p.dataUrl, alt: p.name }))
+  else if (isMarkdown(p.mime, p.name)) box.append(h('div', { class: 'filepreview__md msg__body', html: markdown(decodeDataUrlText(p.dataUrl).slice(0, 400000)) }))
   else if (isTexty(p.mime)) box.append(h('pre', { class: 'filepreview__text' }, decodeDataUrlText(p.dataUrl).slice(0, 200000)))
   else box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
+}
+
+/**
+ * @param {string} mime
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isMarkdown(mime, name) {
+  const m = (mime || '').toLowerCase()
+  return m.includes('markdown') || /\.(md|markdown|mdown)$/i.test(name || '')
 }
 
 /**
