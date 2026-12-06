@@ -633,3 +633,86 @@ html, body {
 .toast.ok { border-color: var(--green); border-left-color: var(--green); }
 
 .hidden { display: none !important; }
+
+/* ── Responsive / mobile (iPad & phones) ───────────────────────────────── */
+/* Prefer the dynamic viewport unit so iOS browser chrome doesn't cause jumps. */
+.app { height: 100vh; height: 100dvh; }
+
+/* iPad portrait and below: the fixed 74px header can't hold every readout, so
+   drop them instead of letting the flex row clip. */
+@media (max-width: 980px) {
+  .head__readouts { display: none; }
+  .head__elbow { width: 88px; }
+  .brand__name { font-size: 28px; }
+  .brand__sub { letter-spacing: 0.3em; }
+}
+
+/* Phones: the rail becomes a bottom tab bar; the shell is a single column. */
+@media (max-width: 640px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: 58px 1fr auto;
+    grid-template-areas:
+      'head'
+      'main'
+      'rail';
+    padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) 0 calc(env(safe-area-inset-left) + 8px);
+    gap: 8px;
+  }
+  .head { gap: 6px; }
+  .head__elbow { display: none; }
+  .head__frame { border-radius: 8px 18px 8px 8px; gap: 10px; padding: 0 12px; }
+  .brand__name { font-size: 24px; }
+  .head__clock { font-size: 12px; }
+
+  .rail {
+    flex-direction: row;
+    gap: 6px;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rail__spacer, .rail__block { display: none; }
+  .nav {
+    flex: 1 1 0;
+    min-width: 0;
+    text-align: center;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    padding: 8px 4px 6px;
+    border-radius: 14px 14px 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .nav.active { padding-right: 4px; }
+  .nav.active::before { display: none; }
+  .nav .nav__k { display: none; }
+
+  .strap__crumb { display: none; }
+  .strap__title { font-size: 15px; padding: 4px 12px 4px 10px; }
+
+  .composer { padding: 10px; gap: 8px; }
+  .composer__field { max-width: none; }
+  .composer__actions { gap: 6px; }
+  .composer__actions .btn { padding: 7px 12px; font-size: 12px; }
+  .composer__hint { display: none; }
+
+  .modal { width: min(94vw, 540px); }
+  .modal__body { padding: 16px; }
+  .grid { grid-template-columns: 1fr 1fr; padding: 10px; gap: 8px; }
+  .stat__v { font-size: 22px; }
+  .msg__body { font-size: 14px; padding: 9px 13px; }
+  .model__provider { min-width: 0; }
+  .model__grid { padding-left: 16px; }
+
+  .foot { display: none; }
+  .toasts { right: 10px; left: 10px; bottom: 68px; }
+  .toast { max-width: none; }
+}
+
+/* Phone landscape: reclaim header height. */
+@media (max-width: 640px) and (orientation: landscape) {
+  .app { grid-template-rows: 46px 1fr auto; }
+  .brand__name { font-size: 20px; }
+}
+

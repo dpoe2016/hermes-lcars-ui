@@ -1642,6 +1642,12 @@ if (!cfg.gateway && !managed && !demo) openConnect()
 const initialView = new URLSearchParams(location.search).get('view')
 if (initialView) setView(initialView)
 
+// Register the app-shell service worker so the UI is installable (Home Screen /
+// PWA). Skipped in demo mode and over insecure origins (no SW on plain HTTP LAN).
+if ('serviceWorker' in navigator && !demo && window.isSecureContext) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}
+
 if (demo) startDemo()
 else gw.connect()
 

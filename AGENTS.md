@@ -78,6 +78,12 @@ them and must be told to proceed.
   exponential backoff, `gateway.ping` heartbeat.
 - `public/js/util.js` — DOM (`h`), escape, minimal markdown, stardate helpers.
 - `public/js/demo.js` — synthetic data for offline `?demo=1`.
+- `public/manifest.webmanifest` + `public/sw.js` + `public/icon-*.png` — PWA: the app
+  is installable (Home Screen / standalone) and `sw.js` caches the static shell
+  network-first. `sw.js` never intercepts `/api/*`, `/assets/*`, or `/__ui/*`.
+- `public/index.html` carries the PWA/Apple meta tags (`theme-color`,
+  `apple-mobile-web-app-*`, `viewport-fit=cover`); the layout degrades to iPad/phone
+  via responsive rules in `public/styles/lcars.css` (see the end of that file).
 - `public/js/package.json` exists only to mark the directory as ESM (`{"type":"module"}`);
   the files are served raw to the browser.
 

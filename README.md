@@ -42,6 +42,9 @@ bundles the running code.
 - **Voice** — record the microphone (`MediaRecorder`) and have the backend transcribe it
   (`POST /api/audio/transcribe`, proxied by the bridge) into the composer; works in any
   browser, no browser speech keys required.
+- **Installable / mobile** — a web app manifest plus an app-shell service worker make the
+  UI installable (Add to Home Screen / PWA, standalone); the layout adapts down to iPad
+  and phone widths (the nav rail becomes a bottom tab bar).
 - **Demo mode** — `?demo=1` renders synthetic data offline (used for the screenshots).
 - **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
 - **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,
@@ -139,6 +142,9 @@ public/
   js/rpc.js           JSON-RPC WebSocket client (reconnect + heartbeat)
   js/demo.js          synthetic data for ?demo=1
   js/util.js          DOM, markdown, stardate helpers
+  manifest.webmanifest  PWA manifest (standalone, icons)
+  sw.js               app-shell service worker (network-first, never proxies /api)
+  icon-*.png / favicon.*  icons (PWA + Apple touch)
 server/
   bridge.mjs          static server + REST/WS proxy + optional backend spawn
 scripts/
