@@ -108,6 +108,7 @@ function errMsg(e) {
   filesLoaded: boolean
   filesRoot: string | null
   filesView: 'list' | 'icons'
+  filesPreviewW: number
 }} */
 const state = {
   view: 'comms',
@@ -138,8 +139,10 @@ const state = {
   filesLoaded: false,
   filesRoot: null,
   filesView: 'list',
+  filesPreviewW: 360,
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
+try { const w = Number(localStorage.getItem('hermes.filesPreviewW')); if (w >= 220 && w <= 760) state.filesPreviewW = w } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -1875,7 +1878,7 @@ function renderFiles(main) {
       h('button', { class: 'btn btn--sm btn--ghost', id: 'files-up', disabled: !state.filesParent, onclick: () => { if (state.filesParent) loadFiles(state.filesParent || '') } }, 'Up'),
       h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadFiles(state.filesPath) }, 'Refresh'),
     ),
-    h('div', { class: 'workspace' },
+    h('div', { class: 'workspace workspace--files', style: `--preview-w:${state.filesPreviewW}px` },
       h('section', { class: 'panel' },
         h('div', { class: 'panel__bar' },
           h('span', { class: 'panel__tag' }, 'Library'),
@@ -1888,6 +1891,7 @@ function renderFiles(main) {
         ),
         h('div', { class: 'panel__body' }, h('div', { class: 'filelist', id: 'file-list' }, 'loading…')),
       ),
+      h('div', { class: 'splitter', id: 'files-split', title: 'Drag to resize', onpointerdown: startSplitDrag }),
       h('aside', { class: 'workspace__side panel' },
         h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Preview'), h('span', { class: 'panel__spacer' })),
         h('div', { class: 'panel__body' }, h('div', { class: 'filepreview', id: 'file-preview' })),
@@ -1898,6 +1902,33 @@ function renderFiles(main) {
   paintBreadcrumbs()
   paintFilePreview()
   if (!state.filesLoaded) loadFiles('')
+}
+
+/**
+ * Drag the Files workspace splitter to resize the preview pane (persisted).
+ * @param {PointerEvent} e
+ */
+function startSplitDrag(e) {
+  const split = /** @type {HTMLElement} */(e.currentTarget)
+  const ws = split.closest('.workspace--files')
+  if (!(ws instanceof HTMLElement)) return
+  e.preventDefault()
+  split.classList.add('dragging')
+  const startX = e.clientX
+  const startW = state.filesPreviewW
+  const onMove = (/** @type {PointerEvent} */ ev) => {
+    const w = Math.max(220, Math.min(760, startW + (startX - ev.clientX)))
+    state.filesPreviewW = w
+    ws.style.setProperty('--preview-w', w + 'px')
+  }
+  const onUp = () => {
+    document.removeEventListener('pointermove', onMove)
+    document.removeEventListener('pointerup', onUp)
+    split.classList.remove('dragging')
+    try { localStorage.setItem('hermes.filesPreviewW', String(state.filesPreviewW)) } catch { /* private mode */ }
+  }
+  document.addEventListener('pointermove', onMove)
+  document.addEventListener('pointerup', onUp)
 }
 
 /**
