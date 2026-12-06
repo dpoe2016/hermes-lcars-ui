@@ -5,7 +5,7 @@
 // The gateway proxy (/api/*, /assets/*, …) is never intercepted — only same-origin
 // GETs of the static shell are cached. Paths are relative so the worker also works
 // when hosted under a sub-path (e.g. GitHub Pages). Dependency-free, like the rest.
-const CACHE = 'lcars-shell-v1'
+const CACHE = 'lcars-shell-v2'
 const INDEX = new URL('index.html', self.location).href
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png']
 
