@@ -474,12 +474,25 @@ html, body {
 .composer.drag .composer__field::before { background: var(--cyan); }
 .composer__atts { display: none; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0 20px; }
 .composer__atts.has { display: flex; }
-.att { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; padding: 3px 4px 3px 10px; border-radius: 999px; background: #14142a; border: 1px solid #2a2a44; color: var(--text); font-family: var(--font-label); font-size: 12px; letter-spacing: 0.04em; }
-.att--image { border-color: var(--mauve); }
-.att--file { border-color: var(--ice); }
-.att--busy { color: var(--text-dim); border-color: #3a3a55; border-style: dashed; }
+.att {
+  display: inline-flex; align-items: center; gap: 7px; max-width: 260px;
+  padding: 3px 4px 3px 8px; border: none; border-left: 4px solid var(--ice);
+  border-radius: 3px 14px 14px 3px; background: #14142a; color: var(--text-bright);
+  font-family: var(--font-label); font-size: 12px; letter-spacing: 0.04em;
+}
+.att--image { border-left-color: var(--lavender); }
+.att--file { border-left-color: var(--ice); }
+.att--busy { color: var(--text-dim); border-left-color: #3a3a55; }
+.att__ico { display: inline-flex; width: 15px; height: 15px; flex: none; }
+.att__ico svg { width: 100%; height: 100%; display: block; }
+.att--image .att__ico { color: var(--lavender); }
+.att--file .att__ico { color: var(--ice); }
 .att__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.att__x { flex: none; width: 16px; height: 16px; line-height: 14px; text-align: center; border: none; border-radius: 50%; background: #2a2a44; color: var(--text-dim); font-size: 13px; cursor: pointer; padding: 0; }
+.att__x {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 18px; height: 18px; border: none; border-radius: 50%; background: #2a2a44; color: var(--text-dim); cursor: pointer; padding: 0;
+}
+.att__x svg { width: 11px; height: 11px; display: block; }
 .att__x:hover { background: var(--red); color: #fff; }
 
 /* ── Side feed ─────────────────────────────────────────────────────────── */
@@ -598,6 +611,7 @@ html, body {
 .field input:focus { border-color: var(--orange); }
 .modal__actions { display: flex; gap: 10px; justify-content: flex-end; }
 .hint { font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+.pickerbody { max-height: 48vh; overflow: auto; border: 2px solid #1b1b2c; border-radius: 8px; background: #06060f; }
 
 /* Saved uplink cards */
 .save-row { display: flex; gap: 8px; align-items: stretch; }
