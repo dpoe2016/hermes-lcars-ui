@@ -11,18 +11,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - File attachments in the Comms composer: attach button, drag-and-drop and
   clipboard paste, staged through `image.attach_bytes` (images) or `file.attach`
   (other files) over `/api/ws`, with removable chips before transmit.
+- Server→client requests: the interface now advertises `client.capabilities`
+  (`server_requests`) and answers the gateway's `approval`, `clarify` and
+  one-string (`sudo`/`secret`/`vault.*`) requests with in-app cards, instead of
+  silently letting them time out.
+- The **Model** view is interactive: pick a provider/model to set the default
+  (`POST /api/model/set`) and hot-swap the open channel (`/model …` via
+  `slash.exec`).
+- A wildcard bridge bind (`--host 0.0.0.0`) is now dual-stack (IPv4 + IPv6), so
+  IPv6/hostname LAN clients reach the interface too.
 
 ### Changed
 
 - Reasoning (thinking) now streams into the telemetry feed instead of appearing
   as an inline block under each reply; also handles `reasoning.available` from
   non-streaming providers.
+- On reconnect the interface re-advertises its capabilities and re-resumes the
+  open channel to pick up anything missed while offline.
 
 ### Fixed
 
 - Telemetry meters (context, input/output tokens, API calls) now read the
   gateway's actual `Usage` keys (`context_used`/`context_max`/`input`/`output`/
   `calls`) instead of the deprecated `*_tokens` names, so they update live.
+- The telemetry feed no longer fills with empty `{}` rows from housekeeping
+  events (e.g. `skills.changed`, `cron.changed`).
+- Screenshots copied to the clipboard paste correctly (read from
+  `clipboardData.items`, not only `.files`).
 
 ## [1.0.0] - 2026-12-06
 

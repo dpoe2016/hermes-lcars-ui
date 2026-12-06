@@ -8,10 +8,11 @@ const DEFAULT_TIMEOUT = 180_000
 const HEARTBEAT_MS = 15_000
 
 export class GatewayClient {
-  constructor({ url, onState, onEvent, onLog }) {
+  constructor({ url, onState, onEvent, onRequest, onLog }) {
     this.url = url
     this.onState = onState || (() => {})
     this.onEvent = onEvent || (() => {})
+    this.onRequest = onRequest || (() => {})
     this.onLog = onLog || (() => {})
     this.ws = null
     this.seq = 0
@@ -100,7 +101,23 @@ export class GatewayClient {
         this.onLog('ready', payload ? 'gateway.ready' : '')
       }
       this.onEvent(type, payload || {}, msg.params)
+      return
     }
+    // A server→client request (approval, clarify, sudo, …): a JSON-RPC request from the backend
+    // that we must answer with respond()/respondError() on the same id.
+    if (msg.method && msg.id !== undefined) {
+      this.onRequest(msg.method, msg.params || {}, msg.id)
+    }
+  }
+
+  /** Answer a server→client request. */
+  respond(id, result) {
+    try { this.ws?.send(JSON.stringify({ jsonrpc: '2.0', id, result: result ?? {} })) } catch {}
+  }
+
+  /** Decline a server→client request (e.g. an unhandled method) so the backend settles it at once. */
+  respondError(id, code, message) {
+    try { this.ws?.send(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } })) } catch {}
   }
 
   request(method, params = {}, timeout = DEFAULT_TIMEOUT) {

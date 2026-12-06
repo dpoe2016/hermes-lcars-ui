@@ -65,6 +65,8 @@ const state = {
   toolCount: 0,
   attachments: [],
   reasoningLive: null,
+  modelOptions: null,
+  serverRequests: null,
 }
 
 const feedPush = (kind, text) => {
@@ -104,6 +106,7 @@ const gw = new GatewayClient({
     if (s === 'open') onConnected()
   },
   onEvent: onGatewayEvent,
+  onRequest: onGatewayRequest,
   onLog: (kind, detail) => { if (kind === 'protocol_error') toast('Protocol desync from gateway', 'err') },
 })
 
@@ -116,6 +119,7 @@ function paintConnection(s, detail) {
 }
 
 let deepLinked = false
+let hadConnection = false
 async function onConnected() {
   try {
     const st = await api('/api/status')
@@ -128,10 +132,26 @@ async function onConnected() {
   refreshSessions()
   if (!deepLinked) {
     deepLinked = true
+    hadConnection = true
     const q = new URLSearchParams(location.search)
     if (q.get('new')) newSession()
     else if (q.get('session')) resumeSession(q.get('session'))
+  } else if (hadConnection) {
+    // Reconnected: re-resume the open channel so a turn that finished while we were
+    // offline (or messages we missed) show up. Skip while a turn is streaming.
+    if (state.storedId && !state.streaming) resyncSession()
   }
+}
+
+async function resyncSession() {
+  try {
+    const res = await gw.request('session.resume', { session_id: state.storedId, inline_images: false }, 60_000)
+    state.sessionId = res.session_id
+    state.storedId = res.resumed || state.storedId
+    if (res.info) state.info = res.info
+    hydrateTranscript(res.messages || [])
+    if (state.view === 'comms') { renderTranscript(); paintSessionChrome(); scrollTranscript() }
+  } catch { /* keep the current transcript if the channel is gone */ }
 }
 
 // ── gateway events ──────────────────────────────────────────────────────────
@@ -143,6 +163,7 @@ function onGatewayEvent(type, payload, params) {
     case 'gateway.ready':
       state.ready = payload
       feedPush('ready', 'Gateway ready · protocol online')
+      advertiseCapabilities()
       break
     case 'message.start':
       if (forActive) { commitReasoning(); startAssistant() }
@@ -198,6 +219,9 @@ function onGatewayEvent(type, payload, params) {
     case 'notice':
       toast(payload.text || payload.message || 'Notice')
       break
+    case 'request.cancel':
+      dismissRequest(payload.id)
+      break
     default:
       // Housekeeping events (skills.changed, cron.changed, session.reclaimed, …) arrive with an
       // empty payload; dumping raw JSON used to litter the feed with "{}" rows. Only surface an
@@ -207,6 +231,145 @@ function onGatewayEvent(type, payload, params) {
         if (text) feedPush(type, esc(String(text)))
       }
   }
+}
+
+// ── server→client requests (approvals, clarify, secrets) ─────────────────────
+// The backend asks the operator questions over the same socket as JSON-RPC
+// requests (approval, clarify, sudo, secret, vault.*). A client must advertise
+// {server_requests:true} once per connection or the backend fails those requests
+// fast without ever sending them.
+const pendingRequests = new Map() // request id -> scrim
+
+async function advertiseCapabilities() {
+  try {
+    const res = await gw.request('client.capabilities', {
+      server_requests: true,
+      client: { name: 'hermes-lcars', version: VER, kind: 'web' },
+    }, 15_000)
+    state.serverRequests = res?.server_requests || []
+  } catch { /* older backend: stay silent, it fails requests fast for us */ }
+}
+
+function onGatewayRequest(method, params, id) {
+  if (method === 'approval') return cardApproval(params, id)
+  if (method === 'clarify') return cardClarify(params, id)
+  if (method === 'sudo' || method === 'secret' || method === 'vault.unlock_prompt' ||
+      method === 'vault.save_login' || method === 'vault.code') return cardValue(method, params, id)
+  // Unhandled: fail fast so the agent doesn't wait out its deadline.
+  gw.respondError(id, -32601, `LCARS does not handle the "${method}" request`)
+}
+
+function closeRequest(id) {
+  const entry = pendingRequests.get(id)
+  if (entry) { entry.scrim.remove(); pendingRequests.delete(id) }
+}
+
+function requestModal(title, bodyNodes, actions) {
+  const modal = h('div', { class: 'modal' },
+    h('div', { class: 'modal__bar' }, title),
+    h('div', { class: 'modal__body' }, ...bodyNodes.filter(Boolean)),
+    h('div', { class: 'modal__actions' }, ...actions),
+  )
+  const scrim = h('div', { class: 'scrim' }, modal)
+  document.body.append(scrim)
+  return scrim
+}
+
+function cardApproval(p, id) {
+  const kind = p.kind || 'command'
+  const rows = []
+  if (p.command) rows.push(h('pre', { class: 'req__cmd' }, p.command))
+  if (p.description) rows.push(h('p', { class: 'req__desc' }, p.description))
+  if (p.path) rows.push(h('p', { class: 'req__meta' }, `${p.access === 'read_write' ? 'Read + write' : 'Read'} access: ${p.path}`))
+  if (p.host) rows.push(h('p', { class: 'req__meta' }, `Network access: ${p.label || p.host}`))
+  if (p.risk) rows.push(h('p', { class: 'req__risk' }, p.risk))
+  if (p.tool_name) rows.push(h('p', { class: 'req__meta' }, `Tool: ${p.tool_name}`))
+
+  const choices = p.choices && p.choices.length ? p.choices : ['once', 'session', 'always', 'deny']
+  const labels = { once: 'Allow once', session: 'Allow for session', always: 'Always allow', deny: 'Deny' }
+  const actions = choices.map((c) => h('button', {
+    class: `btn btn--sm ${c === 'deny' ? 'btn--red' : c === 'once' ? 'btn--blue' : ''}`,
+    onclick: () => {
+      closeRequest(id)
+      gw.respond(id, { choice: c })
+      feedPush('status', `Approval <b>${esc(c)}</b> · ${esc(kind)}`)
+    },
+  }, labels[c] || c))
+  const scrim = requestModal(`Approval · ${kind}`, rows, actions)
+  pendingRequests.set(id, { scrim })
+}
+
+function cardClarify(p, id) {
+  const body = []
+  const inputs = new Map()
+  for (const q of p.questions || []) {
+    const field = h('div', { class: 'field' })
+    field.append(h('label', {}, q.question))
+    let input
+    if (q.choices && q.choices.length) {
+      if (q.multi_select) {
+        const wrap = h('div', { class: 'req__choices' })
+        for (const c of q.choices) wrap.append(h('label', { class: 'req__choice' }, h('input', { type: 'checkbox', value: c }), c))
+        input = { node: wrap, value: () => [...wrap.querySelectorAll('input:checked')].map((x) => x.value).join(', ') }
+      } else {
+        const sel = h('select', {})
+        sel.append(h('option', { value: '' }, '—'))
+        for (const c of q.choices) sel.append(h('option', { value: c }, c))
+        input = { node: sel, value: () => sel.value }
+      }
+    } else {
+      const inp = h('input', { type: 'text', placeholder: 'your answer…' })
+      input = { node: inp, value: () => inp.value }
+    }
+    inputs.set(q.qid, input)
+    field.append(input.node)
+    body.push(field)
+  }
+  const scrim = requestModal('Clarification', body, [
+    h('button', { class: 'btn btn--ghost', onclick: () => { closeRequest(id); gw.respond(id, { answers: null, outcome: 'cancelled' }) } }, 'Skip'),
+    h('button', { class: 'btn btn--blue', onclick: () => {
+      const answers = {}
+      for (const [qid, inp] of inputs) answers[qid] = inp.value() || null
+      closeRequest(id)
+      gw.respond(id, { answers, outcome: 'submitted' })
+      feedPush('status', 'Clarify answered')
+    } }, 'Submit'),
+  ])
+  pendingRequests.set(id, { scrim })
+}
+
+function cardValue(method, p, id) {
+  const title = method === 'sudo' ? 'Sudo password'
+    : method === 'secret' ? `Secret · ${p.env_var || ''}`
+    : method === 'vault.code' ? `One-time code${p.site ? ' · ' + p.site : ''}`
+    : method === 'vault.save_login' ? `Save login · ${p.site || p.origin || ''}`
+    : `Unlock ${p.display_name || p.backend || 'vault'}`
+  const body = []
+  const prompt = p.prompt || (p.command ? `Sudo required:\n${p.command}` : '') || p.hint || ''
+  if (prompt) body.push(h('p', { class: 'req__desc' }, prompt))
+
+  const submit = (value) => { closeRequest(id); gw.respond(id, { value }) }
+  if (method === 'vault.save_login') {
+    const idf = h('input', { type: 'text', autocomplete: 'off' })
+    const pw = h('input', { type: 'password', autocomplete: 'off' })
+    body.push(h('div', { class: 'field' }, h('label', {}, 'Identifier'), idf))
+    body.push(h('div', { class: 'field' }, h('label', {}, 'Password'), pw))
+    pendingRequests.set(id, { scrim: requestModal(title, body, [
+      h('button', { class: 'btn btn--ghost', onclick: () => submit('') }, 'Skip'),
+      h('button', { class: 'btn', onclick: () => submit(JSON.stringify({ identifier: idf.value, password: pw.value })) }, 'Save'),
+    ]) })
+    queueMicrotask(() => idf.focus())
+    return
+  }
+  const inp = h('input', { type: 'password', autocomplete: 'off', placeholder: '••••••••' })
+  inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(inp.value) } })
+  body.push(h('div', { class: 'field' }, h('label', {}, 'Value'), inp))
+  const scrim = requestModal(title, body, [
+    h('button', { class: 'btn btn--ghost', onclick: () => submit('') }, 'Skip'),
+    h('button', { class: 'btn', onclick: () => submit(inp.value) }, 'Submit'),
+  ])
+  pendingRequests.set(id, { scrim })
+  queueMicrotask(() => inp.focus())
 }
 
 // ── transcript operations ───────────────────────────────────────────────────
@@ -777,6 +940,7 @@ function renderModels(main) {
   body.append(h('div', { class: 'empty' }, h('h2', {}, 'Loading crew manifest…')))
   main.append(
     strap('Crew', 'Model providers',
+      h('span', { class: 'chip lav', id: 'crew-current' }, modelLabel()),
       h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadModels(main) }, 'Refresh'),
     ),
     h('section', { class: 'panel', style: 'flex:1' },
@@ -787,25 +951,100 @@ function renderModels(main) {
   loadModels(main)
 }
 
+function modelLabel() {
+  const m = state.info?.model || state.ready?.skin?.name || state.modelOptions?.model
+  const p = state.info?.provider || state.modelOptions?.provider
+  return m ? `${p ? p + ' · ' : ''}${String(m).split('/').pop()}` : '—'
+}
+
 async function loadModels(main) {
   const holder = $('#crew-body')
   if (!holder) return
   try {
-    const res = demo ? { providers: DEMO.providers } : await gw.request('model.options', {})
+    const res = demo ? { providers: DEMO.providers, model: state.info?.model, provider: 'hermes' } : await gw.request('model.options', {})
+    state.modelOptions = res
     const providers = res.providers || []
+    const currentModel = res.model || state.info?.model
+    const currentProvider = res.provider || state.info?.provider
     holder.innerHTML = ''
     $('#crew-count') && ($('#crew-count').textContent = `${providers.length} providers`)
     for (const p of providers) {
-      holder.append(h('div', { class: 'model' },
+      const models = p.models || []
+      const featured = p.featured_models || []
+      const ordered = [...new Set([...featured, ...models])]
+      const grid = h('div', { class: 'model__grid', hidden: true })
+      if (!models.length) grid.append(h('span', { class: 'model__name' }, 'no models'))
+      for (const m of ordered) {
+        const cur = m === currentModel && (!currentProvider || currentProvider === p.slug)
+        grid.append(h('button', {
+          class: `modelbtn${cur ? ' cur' : ''}`,
+          title: `${p.slug} · ${m}${cur ? ' (current)' : ''}`,
+          onclick: () => selectModel(p.slug, m),
+        }, m))
+      }
+      const row = h('div', { class: 'model' },
         h('span', { class: 'model__provider' }, p.name || p.slug),
-        h('span', { class: 'model__name' }, `${(p.models || []).length} models · ${(p.featured_models || [])[0] || (p.models || [])[0] || ''}`),
+        h('span', { class: 'model__name' }, `${models.length} models${featured.length ? ' · ' + featured[0] : ''}`),
         h('span', { class: `badge ${p.is_current ? 'current' : p.authenticated ? '' : 'off'}` }, p.is_current ? 'current' : p.authenticated ? 'linked' : 'offline'),
-      ))
+      )
+      row.addEventListener('click', () => {
+        const open = grid.hasAttribute('hidden')
+        if (open) grid.removeAttribute('hidden'); else grid.setAttribute('hidden', '')
+        row.classList.toggle('open', open)
+      })
+      holder.append(row, grid)
     }
     if (!providers.length) holder.append(h('div', { class: 'empty' }, h('h2', {}, 'No providers'), h('p', {}, 'No model providers are configured on this vessel.')))
   } catch (e) {
     holder.innerHTML = ''
     holder.append(h('div', { class: 'empty' }, h('h2', {}, 'Manifest unavailable'), h('p', {}, String(e.message || e))))
+  }
+}
+
+let switchingModel = false
+async function selectModel(slug, model) {
+  if (switchingModel) return
+  if (demo) {
+    state.info = { ...(state.info || {}), model, provider: slug }
+    paintModel()
+    if (state.view === 'models') renderView()
+    toast(`Model → ${model} (demo)`, 'ok')
+    return
+  }
+  switchingModel = true
+  const lamp = $('#crew-current')
+  if (lamp) lamp.textContent = `switching · ${model}…`
+  try {
+    // 1. Persist as the default model for new channels.
+    let res
+    try {
+      res = await api('/api/model/set', { method: 'POST', body: JSON.stringify({ scope: 'main', provider: slug, model }) })
+    } catch (e) { toast(`Could not set model: ${e.message || e}`, 'err'); return }
+    if (res && res.ok === false && res.confirm_required) {
+      if (!window.confirm(res.confirm_message || `${model} may be expensive. Use it anyway?`)) { toast('Model unchanged'); return }
+      try {
+        res = await api('/api/model/set', { method: 'POST', body: JSON.stringify({ scope: 'main', provider: slug, model, confirm_expensive_model: true }) })
+      } catch (e) { toast(`Could not set model: ${e.message || e}`, 'err'); return }
+    }
+    if (res && res.ok === false) { toast(`Model unchanged: ${res.detail || res.message || 'refused'}`, 'err'); return }
+
+    // 2. Hot-swap the live channel so the current chat switches too.
+    if (state.sessionId) {
+      try {
+        const r = await gw.request('slash.exec', { session_id: state.sessionId, command: `/model ${model} --provider ${slug}` }, 120_000)
+        const out = (r && r.output ? String(r.output).trim().split('\n')[0] : '')
+        toast(out || `Model switched: ${model}`, 'ok')
+      } catch (e) {
+        toast(`Saved as default; live switch failed: ${e.message || e}`, 'err')
+      }
+    } else {
+      toast(`Default model → ${model} (new channels)`, 'ok')
+    }
+    state.info = { ...(state.info || {}), model, provider: slug }
+    paintModel()
+    if (state.view === 'models') renderView()
+  } finally {
+    switchingModel = false
   }
 }
 
