@@ -16,7 +16,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - **Interface** — LCARS (Star Trek TNG) shell with five views:
   - **Comms**: streaming transcript, reasoning streamed into the telemetry feed,
     live telemetry feed, and context/token meters.
-  - **Sessions**: browse and reopen stored sessions.
+  - **Sessions**: browse and reopen stored sessions, and delete individual sessions
+    (`session.delete`) behind an LCARS confirmation.
   - **Systems**: gateway status/health, disk and profile readouts, gateway
     messaging-platform connections, cron jobs (`/api/cron/jobs`), and a live tail
     of the Hermes logs (`/api/logs`).
@@ -39,9 +40,9 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
   name (falling back to the profile id); click it to switch the sticky active
   profile.
 - **Files** view — browse the backend's managed file library (`GET /api/files`):
-  navigate directories with LCARS breadcrumbs, preview text/images
-  (`GET /api/files/read`), download, and toggle list / icon-grid view. The preview pane
-  is resizable (drag the LCARS splitter).
+  navigate directories with LCARS breadcrumbs, preview text, rendered markdown, and
+  images (`GET /api/files/read`), download, and toggle list / icon-grid view. The preview
+  pane is resizable (drag the LCARS splitter).
 - **Attach** — the Composer offers **Library** (an LCARS picker over the managed library,
   `GET /api/files`; attach via `image.attach_bytes` / `file.attach`) and **Device** (the
   OS photo/file picker for local files — unavoidable for e.g. iPad photos; desktop also

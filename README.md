@@ -53,16 +53,17 @@ bundles the running code.
   (`prompt.submit`, `message.delta`, `message.complete`), the model's reasoning
   streamed into the telemetry feed, collapsible tool-call cards (`tool.start` /
   `tool.complete`), a live telemetry feed, and context/token meters.
-- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
+- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`),
+  and delete individual sessions (`session.delete`) with an LCARS confirm.
 - **Systems** — gateway status and health (`/api/status`), disk and profile readouts,
   gateway messaging-platform connections, cron jobs (`/api/cron/jobs`, run/pause/resume),
   plus a live tail of the Hermes logs (`/api/logs`, selectable file, newest first,
   auto-refresh).
 - **Model** — provider and model manifest (`model.options`).
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
-  directories (LCARS breadcrumbs), preview text/images (`/api/files/read`), download,
-  and switch between a **list** and an **icon grid** view. The preview pane is resizable
-  (drag the LCARS splitter).
+  directories (LCARS breadcrumbs), preview text, **rendered markdown**, and images
+  (`/api/files/read`), download, and switch between a **list** and an **icon grid** view.
+  The preview pane is resizable (drag the LCARS splitter).
 - **Attachments** — two LCARS controls in the Composer: **Library** opens an LCARS
   picker over the managed library (`/api/files`); **Device** opens the OS photo/file
   picker for local files (unavoidable for e.g. iPad photos; desktop also supports
