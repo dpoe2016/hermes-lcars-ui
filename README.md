@@ -35,7 +35,9 @@ bundles the running code.
   streamed into the telemetry feed, collapsible tool-call cards (`tool.start` /
   `tool.complete`), a live telemetry feed, and context/token meters.
 - **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
-- **Systems** — gateway status and health (`/api/status`), disk and profile readouts.
+- **Systems** — gateway status and health (`/api/status`), disk and profile readouts,
+  plus a live tail of the Hermes logs (`/api/logs`, selectable file, newest first,
+  auto-refresh).
 - **Model** — provider and model manifest (`model.options`).
 - **Attachments** — attach, drag-drop or paste files and images into a turn;
   staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.

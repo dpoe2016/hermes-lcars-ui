@@ -708,6 +708,10 @@ html, body {
   .foot { display: none; }
   .toasts { right: 10px; left: 10px; bottom: 68px; }
   .toast { max-width: none; }
+
+  .logline { flex-wrap: wrap; }
+  .logline__comp { max-width: 100%; }
+  .logline__msg { flex-basis: 100%; }
 }
 
 /* Phone landscape: reclaim header height. */
@@ -715,4 +719,39 @@ html, body {
   .app { grid-template-rows: 46px 1fr auto; }
   .brand__name { font-size: 20px; }
 }
+
+/* ── Systems: Hermes log viewer ────────────────────────────────────────── */
+.panel__bar select {
+  background: #06060f; border: 1px solid #2a2a40; color: var(--text-bright);
+  font-family: var(--font-mono); font-size: 11px; padding: 3px 6px; border-radius: 4px; outline: none;
+}
+.panel__bar select:focus { border-color: var(--orange); }
+.syslog { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
+.syslog__empty { color: var(--text-dim); font-style: italic; padding: 6px 8px; }
+.logline {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 3px 10px; border-left: 4px solid #23233a; border-radius: 3px 12px 12px 3px;
+  background: rgba(255, 255, 255, 0.015);
+}
+.logline:hover { background: rgba(255, 153, 0, 0.07); }
+.logline__t { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+.logline__lvl {
+  flex: none; font-family: var(--font-label); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase;
+  padding: 1px 8px; border-radius: 3px 10px 10px 3px; background: var(--gold); color: var(--ink); white-space: nowrap;
+}
+.logline__comp {
+  flex: none; max-width: 26%; font-family: var(--font-mono); font-size: 10px; color: var(--lavender);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.logline__msg {
+  flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.45;
+  color: #bfe6e6; white-space: pre-wrap; word-break: break-word;
+}
+.logline--info { border-left-color: var(--ice); }
+.logline--warn { border-left-color: var(--orange); background: rgba(255, 153, 0, 0.05); }
+.logline--warn .logline__lvl { background: var(--orange); }
+.logline--err { border-left-color: var(--red); background: rgba(204, 68, 68, 0.08); }
+.logline--err .logline__lvl { background: var(--red); color: #fff; }
+.logline--debug { border-left-color: #3a3a55; opacity: 0.8; }
+.logline--debug .logline__lvl { background: #3a3a55; color: var(--text-dim); }
 

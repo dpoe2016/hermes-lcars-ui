@@ -940,9 +940,13 @@ function setView(v) {
   renderView()
 }
 
+/** @type {ReturnType<typeof setInterval> | 0} */
+let sysLogTimer = 0
+
 function renderView() {
   const main = $('#main')
   if (!main) return
+  if (sysLogTimer) { clearInterval(sysLogTimer); sysLogTimer = 0 }
   main.innerHTML = ''
   if (state.view === 'comms') return renderComms(main)
   if (state.view === 'sessions') return renderSessions(main)
@@ -1288,15 +1292,88 @@ function renderSystems(main) {
     card('Disk', st.disk ? `${st.disk.used_percent}%` : '—', st.disk ? `${fmtNum(st.disk.free_mb)} MB free` : '', st.disk && st.disk.pressure !== 'ok' ? '' : 'teal'),
     card('Profiles', esc((st.profiles || []).join(', ') || '—'), st.gateway_mode || '', 'lav'),
   )
+  const logFiles = ['agent', 'errors', 'gateway', 'gui', 'desktop', 'mcp']
+  const logSelect = h('select', { id: 'sys-log-file', title: 'Log file', onchange: () => loadHermesLog() },
+    ...logFiles.map((f) => h('option', { value: f }, f)),
+  )
   main.append(
     strap('Systems', 'Diagnostics · status',
       h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshStatus }, 'Refresh'),
       h('button', { class: 'btn btn--sm btn--blue', onclick: renderStats }, 'Load stats'),
     ),
-    h('section', { class: 'panel', style: 'flex:1' },
+    h('section', { class: 'panel', style: 'flex:none' },
       h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Systems status'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, st.connection || 'local')),
       h('div', { class: 'panel__body' }, wrap),
     ),
+    h('section', { class: 'panel', style: 'flex:1; min-height:0' },
+      h('div', { class: 'panel__bar' },
+        h('span', { class: 'panel__tag' }, 'Hermes log'),
+        logSelect,
+        h('span', { class: 'panel__spacer' }),
+        h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadHermesLog() }, 'Refresh'),
+      ),
+      h('div', { class: 'panel__body' }, h('div', { class: 'syslog', id: 'sys-log' }, 'loading…')),
+    ),
+  )
+  loadHermesLog()
+  if (sysLogTimer) clearInterval(sysLogTimer)
+  sysLogTimer = setInterval(() => loadHermesLog(), 5000)
+}
+
+// Tail the Hermes logs via the backend's `GET /api/logs` (proxied by the bridge).
+async function loadHermesLog() {
+  const box = $('#sys-log')
+  if (!box) return
+  if (demo) {
+    box.textContent = ''
+    box.append(h('div', { class: 'syslog__empty' }, '(demo mode — live log unavailable)'))
+    return
+  }
+  const sel = /** @type {HTMLSelectElement | null} */($('#sys-log-file'))
+  const file = sel ? sel.value : 'agent'
+  const scroller = box.closest('.panel__body')
+  // Newest first: keep the reader's place across the 5s refresh by measuring the
+  // prepended height, and stay pinned to the top only when already at the top.
+  const prevTop = scroller instanceof HTMLElement ? scroller.scrollTop : 0
+  const prevHeight = scroller instanceof HTMLElement ? scroller.scrollHeight : 0
+  const atTop = prevTop < 24
+  try {
+    const res = await api(`/api/logs?file=${encodeURIComponent(file)}&lines=300`)
+    const lines = res && Array.isArray(res.lines) ? res.lines : []
+    box.textContent = ''
+    if (!lines.length) { box.append(h('div', { class: 'syslog__empty' }, '(log is empty)')); return }
+    for (const line of lines.slice().reverse()) box.append(logLineNode(line))
+    if (scroller instanceof HTMLElement) {
+      scroller.scrollTop = atTop ? 0 : prevTop + (scroller.scrollHeight - prevHeight)
+    }
+  } catch (e) {
+    box.textContent = ''
+    box.append(h('div', { class: 'syslog__empty' }, `Could not load log: ${errMsg(e)}`))
+  }
+}
+
+/**
+ * Render one Hermes log line as an LCARS row: timestamp chip, level pill,
+ * component label, then the message. Unrecognised lines fall back to plain text.
+ * @param {unknown} line
+ * @returns {HTMLElement}
+ */
+function logLineNode(line) {
+  const text = String(line).replace(/\r?\n$/, '')
+  const m = text.match(/^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3})\s+([A-Z]+)\s+([^:]+):\s?([\s\S]*)$/)
+  const ts = m ? m[1] : ''
+  const level = m ? m[2] : ''
+  const comp = m ? m[3] : ''
+  const msg = m ? m[4] : text
+  const lvl = level.toLowerCase()
+  const kind = lvl.startsWith('crit') || lvl.startsWith('err') ? 'err'
+    : lvl.startsWith('warn') ? 'warn'
+      : lvl === 'debug' || lvl === 'trace' ? 'debug' : 'info'
+  return h('div', { class: `logline logline--${kind}`, title: text },
+    ts ? h('span', { class: 'logline__t' }, ts) : '',
+    level ? h('span', { class: 'logline__lvl' }, level) : '',
+    comp ? h('span', { class: 'logline__comp' }, comp) : '',
+    h('span', { class: 'logline__msg' }, msg),
   )
 }
 
