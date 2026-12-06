@@ -61,7 +61,8 @@ bundles the running code.
 - **Model** — provider and model manifest (`model.options`).
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
   directories (LCARS breadcrumbs), preview text/images (`/api/files/read`), download,
-  and switch between a **list** and an **icon grid** view.
+  and switch between a **list** and an **icon grid** view. The preview pane is resizable
+  (drag the LCARS splitter).
 - **Attachments** — two LCARS controls in the Composer: **Library** opens an LCARS
   picker over the managed library (`/api/files`); **Device** opens the OS photo/file
   picker for local files (unavoidable for e.g. iPad photos; desktop also supports

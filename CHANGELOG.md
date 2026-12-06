@@ -40,7 +40,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
   profile.
 - **Files** view — browse the backend's managed file library (`GET /api/files`):
   navigate directories with LCARS breadcrumbs, preview text/images
-  (`GET /api/files/read`), download, and toggle list / icon-grid view.
+  (`GET /api/files/read`), download, and toggle list / icon-grid view. The preview pane
+  is resizable (drag the LCARS splitter).
 - **Attach** — the Composer offers **Library** (an LCARS picker over the managed library,
   `GET /api/files`; attach via `image.attach_bytes` / `file.attach`) and **Device** (the
   OS photo/file picker for local files — unavoidable for e.g. iPad photos; desktop also
