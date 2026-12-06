@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   bump:
-    name: Bump version, changelog & tag
+    name: Bump version, changelog & release
     if: >-
       ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true }}
     runs-on: ubuntu-latest
@@ -70,18 +70,20 @@ jobs:
           esac
           echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
 
-      - name: Bump version, update changelog, tag and push
+      - name: Compose the version bump and push its branch
         id: do
         if: steps.level.outputs.skipped != 'true'
         run: |
           set -euo pipefail
-          NEWV="$(npm version "${{ steps.level.outputs.level }}" --no-git-tag-version | sed 's/^v//')"
-          echo "Version bumped to $NEWV"
+          LEVEL="${{ steps.level.outputs.level }}"
+          NEWV="$(npm version "$LEVEL" --no-git-tag-version | sed 's/^v//')"
+          echo "Version bumped to $NEWV (level $LEVEL)"
           echo "version=$NEWV" >> "$GITHUB_OUTPUT"
 
           PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 
-          # Merged PRs since the previous tag become the changelog bullets.
+          # Merged PRs since the previous tag become the changelog bullets
+          # (the bot's own "Bump version to …" PRs are not changelog-worthy).
           echo '[]' > items.json
           if [ -n "$PREV" ]; then
             RANGE="$PREV..HEAD" node - <<'ITEMS_EOF' > items.json
@@ -91,6 +93,7 @@ jobs:
             const out = []
             for (const n of nums) {
               const d = JSON.parse(execSync(`gh pr view ${n} --json title,labels`, { encoding: 'utf8' }))
+              if (/^Bump version to /.test(d.title)) continue
               const labels = d.labels.map((l) => l.name)
               const section = labels.includes('bug') ? 'Fixed' : labels.includes('enhancement') ? 'Added' : 'Changed'
               out.push({ title: `${d.title} (#${n})`, section })
@@ -131,12 +134,56 @@ jobs:
             fs.writeFileSync('CHANGELOG.md', lines.join('\n'))
           CHANGELOG_EOF
 
+          # main is PR-gated, so the bot lands its bump through the same gate.
           git config user.name  github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git checkout -b "bump/v$NEWV"
           git add package.json package-lock.json CHANGELOG.md
           git commit -m "Bump version to $NEWV"
+          git push origin "bump/v$NEWV"
+
+      - name: Open the bump PR, wait for CI, merge it
+        id: pr
+        if: steps.level.outputs.skipped != 'true'
+        run: |
+          set -euo pipefail
+          NEWV="${{ steps.do.outputs.version }}"
+          LEVEL="${{ steps.level.outputs.level }}"
+          PRURL="$(gh pr create --head "bump/v$NEWV" --base main \
+            --title "Bump version to $NEWV" \
+            --body "Automatic bump (level \`$LEVEL\`). Merging this tags \`v$NEWV\` and releases it.")"
+          PRN="${PRURL##*/}"
+          case "$PRN" in '' | *[!0-9]*) echo "::error::Could not open the bump PR: $PRURL"; exit 1 ;; esac
+          echo "Bump PR: #$PRN ($PRURL)"
+
+          ok=""
+          for i in $(seq 1 60); do
+            STATE="$(gh pr view "$PRN" --json state --jq '.state')"
+            if [ "$STATE" = "MERGED" ]; then ok=yes; break; fi
+            MS="$(gh pr view "$PRN" --json mergeStateStatus --jq '.mergeStateStatus')"
+            case "$MS" in
+              CLEAN)  gh pr merge "$PRN" --merge || true ;;
+              BEHIND) gh pr update-branch "$PRN" 2>/dev/null || true ;;
+              DIRTY|UNSTABLE|DRAFT)
+                echo "::error::Bump PR #$PRN not mergeable (mergeStateStatus=$MS)"; exit 1 ;;
+              *) : ;;  # BLOCKED etc. — required checks still running
+            esac
+            sleep 5
+          done
+          if [ -z "$ok" ]; then
+            echo "::error::Bump PR #$PRN did not merge within 5 minutes (state=$STATE, mergeState=$MS)"
+            exit 1
+          fi
+
+      - name: Tag main and release
+        if: steps.level.outputs.skipped != 'true'
+        run: |
+          set -euo pipefail
+          NEWV="${{ steps.do.outputs.version }}"
+          git fetch origin main --force
+          git checkout -B main origin/main
           git tag "v$NEWV"
-          git push origin "HEAD:main" "v$NEWV"
+          git push origin "v$NEWV"
 
       - name: Release
         if: steps.level.outputs.skipped != 'true'
