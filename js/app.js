@@ -1142,7 +1142,7 @@ function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId |
 function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
 
 function composer() {
-  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line · drop or paste files)' }))
+  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter newline · Attach library · drop/paste files)' }))
   try { ta.value = localStorage.getItem(draftKey()) || '' } catch { /* private mode */ }
   autoGrow(ta)
   /** @type {ReturnType<typeof setTimeout> | 0} */
@@ -1175,9 +1175,6 @@ function composer() {
     if (files.length) { e.preventDefault(); attachFiles(files) }
   })
 
-  const picker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-file', type: 'file', multiple: '', style: 'display:none' }))
-  picker.addEventListener('change', () => { attachFiles(picker.files); picker.value = '' })
-
   const hasVoice = canRecordVoice()
 
   const el = h('div', { class: 'composer' },
@@ -1186,13 +1183,11 @@ function composer() {
       ta,
     ),
     h('div', { class: 'composer__actions' },
-      h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
-      h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach files', onclick: () => picker.click() }, 'Attach'),
+      h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach from library', onclick: openFilePicker }, 'Attach'),
       hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),
-    picker,
   )
   el.addEventListener('dragover', (/** @type {DragEvent} */ e) => { e.preventDefault(); el.classList.add('drag') })
   el.addEventListener('dragleave', (/** @type {DragEvent} */ e) => { if (!el.contains(/** @type {Node} */(e.relatedTarget))) el.classList.remove('drag') })
