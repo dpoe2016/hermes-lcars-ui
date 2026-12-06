@@ -339,12 +339,20 @@ html, body {
 .btn--red { background: var(--red); color: #fff; }
 .btn--sm { font-size: 12px; padding: 5px 14px; border-radius: 4px 14px 14px 4px; }
 
-.iconbtn {
-  appearance: none; border: 2px solid var(--mauve); background: transparent; color: var(--lavender);
-  width: 34px; height: 30px; border-radius: 6px 14px 14px 6px; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; font-size: 15px;
+/* Per-message actions (Copy / Speak), LCARS pill style. */
+.msgbtn {
+  appearance: none; border: none; cursor: pointer;
+  font-family: var(--font-display); font-weight: 600;
+  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  padding: 3px 13px 3px 11px;
+  border-radius: 4px 14px 14px 4px;
+  background: var(--ice); color: var(--ink);
+  transition: filter 0.12s, transform 0.1s;
 }
-.iconbtn:hover { background: var(--mauve); color: var(--ink); }
+.msgbtn:hover { filter: brightness(1.18); }
+.msgbtn:active { transform: translateY(1px); }
+.msgbtn--speak { background: var(--lavender); }
+.msg__btns { display: inline-flex; gap: 6px; margin-left: auto; align-items: center; }
 
 /* ── Chat transcript ───────────────────────────────────────────────────── */
 .transcript { padding: 16px 18px 6px; display: flex; flex-direction: column; gap: 14px; }
@@ -419,7 +427,7 @@ html, body {
   padding: 12px 14px;
   display: flex;
   gap: 12px;
-  align-items: flex-end;
+  align-items: center;
 }
 .composer__field {
   flex: 1;
@@ -445,12 +453,13 @@ html, body {
   font-size: 15px;
   line-height: 1.5;
   padding: 11px 14px 11px 20px;
-  max-height: 180px;
+  min-height: 64px;
+  max-height: 45vh;
   outline: none;
 }
 .composer textarea::placeholder { color: #6b5a3a; letter-spacing: 0.06em; }
-.composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: flex-end; flex: none; }
-.composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: flex-end; padding-bottom: 4px; }
+.composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: center; margin-left: auto; flex: none; }
+.composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: center; }
 .composer__actions .btn.listening {
   background: var(--red);
   color: #fff;
@@ -717,7 +726,15 @@ html, body {
   .logline { flex-wrap: wrap; }
   .logline__comp { max-width: 100%; }
   .logline__msg { flex-basis: 100%; }
+  .cronrow { flex-wrap: wrap; }
+  .cronrow__name { flex-basis: 100%; }
 }
+
+/* ── Agent profile switcher ─────────────────────────────────────────────── */
+.brand { cursor: pointer; }
+.brand:hover .brand__name { filter: brightness(1.2); }
+.brand__sub::after { content: ' ▾'; color: var(--orange); }
+.conn-card.cur { border-color: var(--gold); background: rgba(255, 204, 102, 0.08); }
 
 /* Phone landscape: reclaim header height. */
 @media (max-width: 640px) and (orientation: landscape) {
@@ -733,6 +750,13 @@ html, body {
 .panel__bar select:focus { border-color: var(--orange); }
 .syslog { padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
 .syslog__empty { color: var(--text-dim); font-style: italic; padding: 6px 8px; }
+.cronlist { padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.cronrow { display: flex; align-items: center; gap: 10px; padding: 4px 8px; border-left: 4px solid var(--ice); border-radius: 3px 12px 12px 3px; background: rgba(255, 255, 255, 0.015); }
+.cronrow:hover { background: rgba(255, 153, 0, 0.06); }
+.cronrow__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-bright); font-size: 13px; }
+.cronrow__sched { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--gold); }
+.cronrow__meta { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
+.cronrow .btn { flex: none; }
 .logline {
   display: flex; align-items: baseline; gap: 10px;
   padding: 3px 10px; border-left: 4px solid #23233a; border-radius: 3px 12px 12px 3px;
