@@ -179,7 +179,7 @@ function onGatewayEvent(type, payload, params) {
       break
     case 'status.update':
       $('#ft-msg').textContent = payload.text || ''
-      feedPush('status', esc(payload.text || ''))
+      if (payload.text) feedPush('status', esc(payload.text))
       break
     case 'session.title':
       if (payload.session_id) updateSessionTitle(payload.session_id, payload.title)
@@ -199,7 +199,13 @@ function onGatewayEvent(type, payload, params) {
       toast(payload.text || payload.message || 'Notice')
       break
     default:
-      if (type && !type.includes('delta') && type !== 'session.usage') feedPush(type, JSON.stringify(payload).slice(0, 120))
+      // Housekeeping events (skills.changed, cron.changed, session.reclaimed, …) arrive with an
+      // empty payload; dumping raw JSON used to litter the feed with "{}" rows. Only surface an
+      // unknown event when it carries operator-facing text.
+      if (type && !type.includes('delta') && type !== 'session.usage') {
+        const text = typeof payload === 'string' ? payload : (payload && (payload.text || payload.message)) || ''
+        if (text) feedPush(type, esc(String(text)))
+      }
   }
 }
 
