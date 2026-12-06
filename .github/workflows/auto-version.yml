@@ -211,5 +211,6 @@ jobs:
     if: >-
       ${{ needs.bump.outputs.skipped != 'true' && needs.bump.outputs.version != '' }}
     uses: ./.github/workflows/release.yml
+    secrets: inherit
     with:
       tag: v${{ needs.bump.outputs.version }}
