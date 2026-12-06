@@ -41,9 +41,10 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - **Files** view — browse the backend's managed file library (`GET /api/files`):
   navigate directories with LCARS breadcrumbs, preview text/images
   (`GET /api/files/read`), download, and toggle list / icon-grid view.
-- **Attach from library** — an LCARS file picker in the Composer browses the managed
-  library and attaches a file to the next message; the staged attachment chips are
-  LCARS-styled (inline-SVG type icons, left accent bars).
+- **Attach** — the Composer's Attach button opens an **LCARS file picker** (browse the
+  managed library, `GET /api/files`; attach via `image.attach_bytes` / `file.attach`),
+  replacing the unstylable OS file dialog; local files still arrive via drag-drop/paste.
+  Staged attachment chips are LCARS-styled (inline-SVG type icons, left accent bars).
 - **Attachments** — attach/drag-drop/paste files and images into a turn
   (`image.attach_bytes` / `file.attach`).
 - **Server→client requests** — answers `approval`, `clarify` and one-string
