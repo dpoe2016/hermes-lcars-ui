@@ -226,9 +226,18 @@ async function onConnected() {
     if (q.get('new')) newSession()
     else if (q.get('session')) resumeSession(q.get('session') || '')
   } else if (hadConnection) {
-    // Reconnected: re-resume the open channel so a turn that finished while we were
-    // offline (or messages we missed) show up. Skip while a turn is streaming.
-    if (state.storedId && !state.streaming) resyncSession()
+    // Reconnected: re-resume the open channel so a turn that finished while we
+    // were offline (or messages we missed) show up. Skip while a turn is
+    // streaming — but arm the replay guard: the gateway re-attaches the active
+    // stream and re-sends its deltas from the start.
+    if (state.storedId) {
+      if (state.streaming) {
+        const streamingMsg = state.messages[state.messages.length - 1]
+        if (streamingMsg && streamingMsg.role === 'assistant') streamingMsg.replayPos = 0
+      } else {
+        resyncSession()
+      }
+    }
   }
 }
 
@@ -581,7 +590,19 @@ function appendDelta(text) {
   const last = state.messages[state.messages.length - 1]
   if (!last || last.role !== 'assistant') { startAssistant() }
   const m = state.messages[state.messages.length - 1]
+  // After a reconnect the gateway re-sends the active message's deltas from the
+  // start (catch-up replay). If a chunk matches the text at the replay cursor it
+  // is already on screen — consume it instead of appending it a second time. The
+  // first chunk that does not match ends the replay and the cursor then rides
+  // the live tail again.
+  const cur = m.text || ''
+  const pos = typeof m.replayPos === 'number' ? m.replayPos : 0
+  if (pos < cur.length && cur.slice(pos, pos + text.length) === text) {
+    m.replayPos = pos + text.length
+    return
+  }
   m.text = (m.text || '') + text
+  m.replayPos = m.text.length
   const idx = state.messages.length - 1
   if (!document.querySelector(`[data-msg="${idx}"]`)) appendMessageNode(idx)
   const node = document.querySelector(`[data-msg="${idx}"] .msg__body`)
@@ -610,7 +631,9 @@ function finishAssistant(payload) {
   state.streaming = false
   const m = state.messages[state.messages.length - 1]
   if (m && m.role === 'assistant') {
-    if ((!m.text || !m.text.trim()) && typeof payload.text === 'string' && payload.text.trim()) m.text = payload.text
+    // `message.complete` carries the definitive full text; if the streamed text
+    // diverged (e.g. a replayed chunk was mis-consumed), trust the final message.
+    if (typeof payload.text === 'string' && payload.text.trim()) m.text = payload.text
     m.status = payload.status
     m.ts = Date.now() / 1000
   }
@@ -849,6 +872,12 @@ function hydrateTranscript(messages) {
     } else if (m.role === 'tool') {
       state.tools.set(m.tool_call_id, { id: m.tool_call_id, name: m.name, context: m.context, args: m.args, status: 'done', ts: m.timestamp })
     }
+  }
+  // Arm the replay guard on the last hydrated assistant message: a gateway that
+  // re-sends this message's deltas after a reconnect now consumes them here.
+  if (state.messages.length) {
+    const lastMsg = state.messages[state.messages.length - 1]
+    if (lastMsg.role === 'assistant') lastMsg.replayPos = 0
   }
 }
 
