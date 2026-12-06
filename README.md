@@ -53,7 +53,8 @@ bundles the running code.
   (`prompt.submit`, `message.delta`, `message.complete`), the model's reasoning
   streamed into the telemetry feed, collapsible tool-call cards (`tool.start` /
   `tool.complete`), a live telemetry feed, and context/token meters.
-- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`).
+- **Sessions** — browse and reopen stored sessions (`session.list` / `session.resume`),
+  and delete individual sessions (`session.delete`) with an LCARS confirm.
 - **Systems** — gateway status and health (`/api/status`), disk and profile readouts,
   gateway messaging-platform connections, cron jobs (`/api/cron/jobs`, run/pause/resume),
   plus a live tail of the Hermes logs (`/api/logs`, selectable file, newest first,
