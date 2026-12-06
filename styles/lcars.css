@@ -423,6 +423,7 @@ html, body {
 }
 .composer__field {
   flex: 1;
+  max-width: 780px;
   position: relative;
   border: 2px solid var(--orange);
   border-radius: 8px 20px 20px 8px;
@@ -448,8 +449,8 @@ html, body {
   outline: none;
 }
 .composer textarea::placeholder { color: #6b5a3a; letter-spacing: 0.06em; }
-.composer__actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
-.composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; }
+.composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: flex-end; flex: none; }
+.composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: flex-end; padding-bottom: 4px; }
 .composer.drag .composer__field { border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(102, 204, 255, 0.25) inset; }
 .composer.drag .composer__field::before { background: var(--cyan); }
 .composer__atts { display: none; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0 20px; }
@@ -520,9 +521,18 @@ html, body {
 .stat__note { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
 
 /* Model rows */
-.model { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-bottom: 1px solid #14142a; }
+.model { display: flex; align-items: center; gap: 12px; padding: 9px 16px; border-bottom: 1px solid #14142a; cursor: pointer; }
+.model:hover { background: #0e0e1c; }
+.model.open { background: #0e0e1c; border-bottom-color: transparent; }
+.model.open .model__name::after { content: ' ▾'; color: var(--orange); }
 .model__provider { font-family: var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--lavender); min-width: 130px; }
 .model__name { font-family: var(--font-mono); font-size: 12px; color: var(--text); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model__grid { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 14px 158px; border-bottom: 1px solid #14142a; }
+.model__grid[hidden] { display: none; }
+.modelbtn { font-family: var(--font-mono); font-size: 11px; color: var(--text); background: #14142a; border: 1px solid #2a2a44; border-radius: 999px; padding: 3px 10px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modelbtn:hover { border-color: var(--gold); color: var(--gold); }
+.modelbtn.cur { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+.chip.cur { background: var(--gold); color: var(--ink); border-color: var(--gold); }
 .badge { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; padding: 2px 8px; border-radius: 8px; border: 1px solid currentColor; color: var(--green); flex: none; }
 .badge.current { color: var(--ink); background: var(--gold); border-color: var(--gold); }
 .badge.off { color: #555; }
@@ -564,6 +574,16 @@ html, body {
 .field input:focus { border-color: var(--orange); }
 .modal__actions { display: flex; gap: 10px; justify-content: flex-end; }
 .hint { font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+
+/* Server→client request cards (approval / clarify / secrets) */
+.req__cmd { font-family: var(--font-mono); font-size: 12px; color: #ffd9a0; background: #06060f; border-left: 3px solid var(--red); border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; margin: 0; }
+.req__desc { font-size: 13px; color: var(--text-bright); line-height: 1.5; margin: 0; white-space: pre-wrap; }
+.req__meta { font-size: 12px; color: var(--text-dim); margin: 0; font-family: var(--font-mono); }
+.req__risk { font-size: 12px; color: var(--orange); margin: 0; }
+.field select { background: #06060f; border: 2px solid #2a2a40; color: var(--text-bright); font-family: var(--font-mono); font-size: 13px; padding: 9px 12px; border-radius: 6px; outline: none; }
+.field select:focus { border-color: var(--orange); }
+.req__choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.req__choice { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text); text-transform: none; letter-spacing: 0; }
 
 /* ── Footer ────────────────────────────────────────────────────────────── */
 .foot {
