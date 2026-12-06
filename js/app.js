@@ -106,6 +106,7 @@ function errMsg(e) {
   filesEntries: FsEntry[]
   filePreview: FilePreview | null
   filesLoaded: boolean
+  filesRoot: string | null
 }} */
 const state = {
   view: 'comms',
@@ -134,6 +135,7 @@ const state = {
   filesEntries: [],
   filePreview: null,
   filesLoaded: false,
+  filesRoot: null,
 }
 
 /**
@@ -1748,7 +1750,7 @@ function renderFiles(main) {
       h('section', { class: 'panel' },
         h('div', { class: 'panel__bar' },
           h('span', { class: 'panel__tag' }, 'Library'),
-          h('span', { class: 'panel__label', id: 'files-crumb', title: state.filesPath }, state.filesPath || '—'),
+          h('div', { class: 'crumbs', id: 'files-crumbs' }),
           h('span', { class: 'panel__spacer' }),
         ),
         h('div', { class: 'panel__body' }, h('div', { class: 'filelist', id: 'file-list' }, 'loading…')),
@@ -1760,6 +1762,7 @@ function renderFiles(main) {
     ),
   )
   renderFileList()
+  paintBreadcrumbs()
   paintFilePreview()
   if (!state.filesLoaded) loadFiles('')
 }
@@ -1774,13 +1777,47 @@ async function loadFiles(path) {
     const res = await api(url)
     state.filesPath = res && res.path ? String(res.path) : ''
     state.filesParent = res && res.parent ? String(res.parent) : null
+    state.filesRoot = res && (res.locked_root || res.root) ? String(res.locked_root || res.root) : null
     state.filesEntries = res && Array.isArray(res.entries) ? res.entries : []
     state.filesLoaded = true
-    const crumb = $('#files-crumb'); if (crumb) { crumb.textContent = state.filesPath || '—'; crumb.setAttribute('title', state.filesPath) }
     const up = /** @type {HTMLButtonElement | null} */($('#files-up')); if (up) up.disabled = !state.filesParent
-    const label = document.querySelector('.strap__crumb'); if (label && state.view === 'files') label.textContent = state.filesPath ? state.filesPath.split('/').filter(Boolean).slice(-2).join('/') : 'Library'
+    const label = document.querySelector('.strap__crumb'); if (label && state.view === 'files') label.textContent = state.filesPath ? (state.filesPath.split('/').filter(Boolean).pop() || '/') : 'Library'
+    paintBreadcrumbs()
     renderFileList()
   } catch (e) { toast(`Files: ${errMsg(e)}`, 'err') }
+}
+
+// Breadcrumb segments: from the locked root when the server pins one, else from "/".
+function crumbItems() {
+  const path = state.filesPath
+  if (!path) return []
+  const root = state.filesRoot ? state.filesRoot.replace(/\/+$/, '') : null
+  if (root && path.startsWith(root)) {
+    /** @type {{ label: string, path: string }[]} */
+    const items = [{ label: root.split('/').filter(Boolean).pop() || root, path: root }]
+    let acc = root
+    for (const seg of path.slice(root.length).split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
+    return items
+  }
+  /** @type {{ label: string, path: string }[]} */
+  const items = [{ label: 'root', path: '/' }]
+  let acc = ''
+  for (const seg of path.split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
+  return items
+}
+
+function paintBreadcrumbs() {
+  const bar = $('#files-crumbs')
+  if (!bar) return
+  bar.textContent = ''
+  const items = crumbItems()
+  if (!items.length) { bar.append(h('span', { class: 'crumb crumb--dim' }, '—')); return }
+  items.forEach((it, i) => {
+    const last = i === items.length - 1
+    bar.append(h('button', { class: `crumb${last ? ' crumb--cur' : ''}`, title: it.path, disabled: last, onclick: () => { if (!last) loadFiles(it.path) } }, it.label))
+    if (!last) bar.append(h('span', { class: 'crumb__sep' }, '›'))
+  })
+  bar.scrollLeft = bar.scrollWidth
 }
 
 function renderFileList() {
