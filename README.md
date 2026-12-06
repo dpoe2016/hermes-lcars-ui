@@ -39,6 +39,9 @@ bundles the running code.
 - **Model** — provider and model manifest (`model.options`).
 - **Attachments** — attach, drag-drop or paste files and images into a turn;
   staged via `file.attach` / `image.attach_bytes` and referenced in the prompt.
+- **Voice** — record the microphone (`MediaRecorder`) and have the backend transcribe it
+  (`POST /api/audio/transcribe`, proxied by the bridge) into the composer; works in any
+  browser, no browser speech keys required.
 - **Demo mode** — `?demo=1` renders synthetic data offline (used for the screenshots).
 - **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
 - **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,

@@ -113,8 +113,6 @@ interface SessionResume {
   messages?: any[]
 }
 
-type SpeechRecognitionInstance = InstanceType<typeof SpeechRecognition>
-
 type PendingRequest = {
   scrim: HTMLElement
 }

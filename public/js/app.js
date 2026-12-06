@@ -47,8 +47,19 @@ async function api(path, opts = {}) {
   if (opts.body && !headers['content-type']) headers['content-type'] = 'application/json'
   const res = await fetch(restUrl(path), { ...opts, headers })
   if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status} ${text.slice(0, 160)}`)
+    // Prefer the JSON error body's human message (Hermes returns {detail}/{error}/{message}).
+    const errCt = res.headers.get('content-type') || ''
+    let detail = res.statusText
+    if (errCt.includes('application/json')) {
+      try {
+        const body = await res.json()
+        detail = body.detail || body.error || body.message || detail
+      } catch { /* unreadable error body */ }
+    } else {
+      const text = await res.text().catch(() => res.statusText)
+      detail = text.slice(0, 160)
+    }
+    throw new Error(`${res.status} ${detail}`)
   }
   const ct = res.headers.get('content-type') || ''
   return ct.includes('application/json') ? res.json() : res.text()
@@ -741,72 +752,145 @@ function updateSessionTitle(sid, title) {
 }
 
 // ── voice input ─────────────────────────────────────────────────────────────
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
-/** @type {SpeechRecognitionInstance | null} */
-let recognition = null
-let listening = false
+// Record the microphone with MediaRecorder and let the Hermes backend transcribe
+// it (POST /api/audio/transcribe, proxied by the bridge with the session token).
+// This works in any browser — unlike the Web Speech API, which is unavailable in
+// Brave/Chromium and unreliable in Safari — because transcription runs
+// server-side with the profile's configured STT provider. The transcript is
+// inserted into the composer for review before sending.
+/** @type {MediaRecorder | null} */
+let recorder = null
+/** @type {MediaStream | null} */
+let micStream = null
+let recording = false
+/** @type {Blob[]} */
+let recordedChunks = []
+/** @type {string} */
+let recordMime = ''
+let recordedAt = 0
+
+function canRecordVoice() {
+  return typeof MediaRecorder !== 'undefined' &&
+    Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+}
+
+function pickRecordMime() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return ''
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/aac']
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+}
+
+function releaseMic() {
+  if (micStream) { for (const t of micStream.getTracks()) try { t.stop() } catch {} micStream = null }
+}
 
 /**
- * @param {boolean} active
+ * @param {'' | 'recording' | 'transcribing'} phase
  */
-function updateVoiceUi(active) {
+function updateVoiceUi(phase) {
   const btn = $('#btn-voice')
   const composer = document.querySelector('.composer')
   const hint = document.querySelector('.composer__hint')
   if (btn) {
-    btn.classList.toggle('listening', active)
-    btn.textContent = active ? 'Listening…' : 'Voice'
+    btn.classList.toggle('listening', phase === 'recording')
+    btn.textContent = phase === 'recording' ? 'Stop' : phase === 'transcribing' ? 'Transcribing…' : 'Voice'
   }
-  if (composer) composer.classList.toggle('listening', active)
-  if (hint) hint.textContent = active ? 'listening…' : 'Enter ↵'
+  if (composer) composer.classList.toggle('listening', phase === 'recording')
+  if (hint) hint.textContent = phase === 'recording' ? 'listening…' : phase === 'transcribing' ? 'transcribing…' : 'Enter ↵'
+}
+
+async function startRecording() {
+  if (!canRecordVoice()) { toast('Voice recording is not supported in this browser', 'err'); return }
+  try {
+    micStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+  } catch (e) {
+    if (e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) {
+      toast('Microphone blocked. Voice needs HTTPS or http://localhost', 'err')
+    } else {
+      toast(`Could not open the microphone: ${e instanceof DOMException ? e.name : errMsg(e)}`, 'err')
+    }
+    return
+  }
+  recordMime = pickRecordMime()
+  try {
+    recorder = recordMime ? new MediaRecorder(micStream, { mimeType: recordMime }) : new MediaRecorder(micStream)
+  } catch (e) {
+    releaseMic()
+    toast('Could not start recording', 'err')
+    return
+  }
+  recordedChunks = []
+  recordedAt = Date.now()
+  recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) recordedChunks.push(ev.data) }
+  recorder.onerror = () => { toast('Recording error', 'err') }
+  recorder.onstop = () => { finishRecording() }
+  // A timeslice flushes chunks periodically so the container is well-formed even
+  // if the clip is cut short; some decoders (faster-whisper/av) reject truncated webm.
+  recorder.start(1000)
+  recording = true
+  updateVoiceUi('recording')
+}
+
+/**
+ * @param {Blob} blob
+ * @returns {Promise<string>}
+ */
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(reader.error || new Error('could not read the recording'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+async function finishRecording() {
+  recording = false
+  releaseMic()
+  const seconds = recordedAt ? (Date.now() - recordedAt) / 1000 : 0
+  const chunks = recordedChunks
+  recordedChunks = []
+  const type = (recordMime ? recordMime.split(';')[0] : chunks[0]?.type) || 'audio/webm'
+  const blob = new Blob(chunks, { type })
+  if (!blob.size) { updateVoiceUi(''); toast('No audio was recorded'); return }
+  if (seconds < 0.4) { updateVoiceUi(''); toast('Recording too short — hold the button and speak'); return }
+  updateVoiceUi('transcribing')
+  try {
+    const dataUrl = await blobToDataUrl(blob)
+    const res = await api('/api/audio/transcribe', {
+      method: 'POST',
+      body: JSON.stringify({ data_url: dataUrl, mime_type: type }),
+    })
+    const text = res && res.transcript ? String(res.transcript).trim() : ''
+    if (!text) { toast('No speech detected — check your microphone input'); return }
+    insertTranscript(text)
+    toast('Transcribed — review and press Transmit', 'ok')
+  } catch (e) {
+    toast(`Transcription failed: ${errMsg(e)}`, 'err')
+  } finally {
+    updateVoiceUi('')
+  }
+}
+
+/**
+ * @param {string} text
+ */
+function insertTranscript(text) {
+  const ta = /** @type {HTMLTextAreaElement | null} */($('#composer-input'))
+  if (!ta) return
+  const needsSpace = ta.value.length > 0 && !/\s$/.test(ta.value)
+  ta.value = (needsSpace ? ta.value + ' ' : ta.value) + text + ' '
+  autoGrow(ta)
+  ta.focus()
 }
 
 function toggleVoice() {
-  if (!SpeechRecognition) { toast('Voice input is not supported in this browser', 'err'); return }
-  if (!recognition) {
-    recognition = new SpeechRecognition()
-    recognition.continuous = true
-    recognition.interimResults = true
-    recognition.lang = navigator.language || 'en-US'
-    recognition.onstart = () => {
-      listening = true
-      updateVoiceUi(true)
-    }
-    recognition.onend = () => {
-      listening = false
-      updateVoiceUi(false)
-    }
-    recognition.onresult = (/** @type {SpeechRecognitionEvent} */ event) => {
-      const ta = /** @type {HTMLTextAreaElement | null} */($('#composer-input'))
-      if (!ta) return
-      let final = ''
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) final += event.results[i][0].transcript
-      }
-      if (!final) return
-      const prefix = ta.value && !ta.value.endsWith(' ') ? ta.value + ' ' : ta.value
-      ta.value = prefix + final.trim() + ' '
-      autoGrow(ta)
-      ta.focus()
-    }
-    recognition.onerror = (/** @type {SpeechRecognitionErrorEvent} */ event) => {
-      if (event.error === 'no-speech' || event.error === 'aborted') return
-      if (event.error === 'not-allowed') {
-        toast('Microphone blocked. Voice needs HTTPS or http://localhost', 'err')
-        try { recognition?.stop() } catch {}
-        return
-      }
-      toast(`Voice input error: ${event.error}`, 'err')
-      try { recognition?.stop() } catch {}
-    }
-  }
-  if (listening) { recognition.stop(); return }
-  updateVoiceUi(true)
-  try { recognition.start() } catch (e) { toast('Could not start voice input', 'err'); updateVoiceUi(false) }
+  if (recording) { try { recorder?.stop() } catch {} return }
+  startRecording()
 }
 
 function stopVoice() {
-  if (recognition && listening) try { recognition.stop() } catch {}
+  if (recording) try { recorder?.stop() } catch {}
 }
 
 // ── composer ────────────────────────────────────────────────────────────────
@@ -816,7 +900,6 @@ async function send() {
   const typed = ta.value.trim()
   const atts = state.attachments
   if (!typed && !atts.length) return
-  stopVoice()
   if (!state.sessionId) {
     await newSession()
     if (!state.sessionId) return
@@ -937,7 +1020,7 @@ function composer() {
   const picker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-file', type: 'file', multiple: '', style: 'display:none' }))
   picker.addEventListener('change', () => { attachFiles(picker.files); picker.value = '' })
 
-  const hasVoice = Boolean(SpeechRecognition)
+  const hasVoice = canRecordVoice()
 
   const el = h('div', { class: 'composer' },
     h('div', { class: 'composer__field' },
@@ -946,7 +1029,7 @@ function composer() {
     ),
     h('div', { class: 'composer__actions' },
       h('button', { class: 'btn btn--ghost', id: 'btn-attach', title: 'Attach files', onclick: () => picker.click() }, 'Attach'),
-      hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input', onclick: toggleVoice }, 'Voice') : '',
+      hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
       h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
       h('span', { class: 'composer__hint' }, 'Enter ↵'),
     ),

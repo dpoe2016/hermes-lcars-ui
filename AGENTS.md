@@ -48,9 +48,13 @@ stays reachable without the code (the smoke test relies on this).
 
 ## HTTPS / microphone access
 
-Browser APIs such as Web Speech (voice input) require a secure context. They work over
-HTTP on `localhost`, but for LAN access the bridge must serve HTTPS. Enable TLS with the
-`--tls` flag (auto-generates a self-signed certificate) or provide your own certificate:
+Microphone capture (`getUserMedia` / `MediaRecorder`, used by voice input) requires a
+secure context. Voice is recorded in the browser and transcribed **server-side** by the
+backend via `POST /api/audio/transcribe` (proxied by the bridge with the session token),
+so it needs no browser speech keys and works in any browser — Brave/Chromium included.
+It works over HTTP on `localhost`, but for LAN access the bridge must serve HTTPS. Enable
+TLS with the `--tls` flag (auto-generates a self-signed certificate) or provide your own
+certificate:
 
 ```bash
 node server/bridge.mjs --host 0.0.0.0 --tls
