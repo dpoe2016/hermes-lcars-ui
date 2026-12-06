@@ -1131,15 +1131,95 @@ async function renderStats() {
 }
 
 // ── connection modal ────────────────────────────────────────────────────────
+// ── saved uplinks (direct mode only) ─────────────────────────────────────────
+function listConnections() {
+  try { return JSON.parse(localStorage.getItem('hermes.connections') || '[]') } catch { return [] }
+}
+function saveConnection(name, gateway, token) {
+  const list = listConnections()
+  const key = (name || gateway).trim()
+  const idx = list.findIndex((c) => c.name === key)
+  const entry = { name: key, gateway: gateway.trim(), token, t: Date.now() }
+  if (idx >= 0) list[idx] = entry
+  else list.push(entry)
+  localStorage.setItem('hermes.connections', JSON.stringify(list.slice(0, 12)))
+  return list
+}
+function deleteConnection(name) {
+  const list = listConnections().filter((c) => c.name !== name)
+  localStorage.setItem('hermes.connections', JSON.stringify(list))
+  return list
+}
+function applyConnection(name) {
+  const c = listConnections().find((x) => x.name === name)
+  if (!c) return
+  cfg.gateway = c.gateway
+  cfg.token = c.token
+  localStorage.setItem('hermes.gateway', c.gateway)
+  localStorage.setItem('hermes.token', c.token)
+}
+
 function openConnect() {
   const existing = $('#connect-scrim')
   if (existing) existing.remove()
   const gwField = h('input', { id: 'cfg-gw', value: managed ? location.origin : cfg.gateway, disabled: managed })
   const tokField = h('input', { id: 'cfg-tok', type: 'password', value: managed ? '' : cfg.token, placeholder: managed ? '(handled by bridge)' : 'dashboard session token', disabled: managed })
+
+  let renderList = () => {}
+  const selectAndConnect = (name) => {
+    applyConnection(name)
+    gwField.value = cfg.gateway
+    tokField.value = cfg.token
+    scrim.remove()
+    reconnect()
+  }
+  const doSave = () => {
+    const name = $('#cfg-name').value.trim()
+    const gateway = $('#cfg-gw').value.trim()
+    const token = $('#cfg-tok').value
+    if (!gateway) return
+    saveConnection(name, gateway, token)
+    renderList()
+    $('#cfg-name').value = ''
+    toast('Uplink saved')
+  }
+  const connNode = () => {
+    const list = listConnections()
+    if (!list.length) return h('div', { class: 'hint' }, 'No saved uplinks yet.')
+    const wrap = h('div', { class: 'conn-list' })
+    for (const c of list) {
+      const card = h('div', { class: 'conn-card', title: `Connect to ${c.name}` },
+        h('span', { class: 'conn-card__name' }, c.name),
+        h('span', { class: 'conn-card__gw' }, c.gateway),
+        h('button', {
+          class: 'conn-card__x',
+          title: 'Remove',
+          onclick: (e) => { e.stopPropagation(); deleteConnection(c.name); renderList(); toast('Uplink removed') },
+        }, '×'),
+      )
+      card.addEventListener('click', () => selectAndConnect(c.name))
+      wrap.append(card)
+    }
+    return wrap
+  }
+
+  const listSection = h('div', { class: 'field' })
+  renderList = () => { listSection.innerHTML = ''; listSection.append(connNode()) }
+
+  const savedBlock = managed ? '' : h('div', { class: 'field' },
+    h('label', {}, 'Saved uplinks'),
+    listSection,
+    h('div', { class: 'save-row' },
+      h('input', { id: 'cfg-name', type: 'text', placeholder: 'Name for this uplink' }),
+      h('button', { class: 'btn btn--sm', onclick: doSave }, 'Save'),
+    ),
+  )
+
   const scrim = h('div', { class: 'scrim', id: 'connect-scrim', onclick: (e) => { if (e.target === scrim) scrim.remove() } },
     h('div', { class: 'modal' },
       h('div', { class: 'modal__bar' }, 'Uplink Configuration'),
       h('div', { class: 'modal__body' },
+        savedBlock,
         h('div', { class: 'field' }, h('label', {}, 'Gateway endpoint'), gwField),
         h('div', { class: 'field' }, h('label', {}, 'Access code'), tokField),
         h('div', { class: 'hint' }, managed
@@ -1161,6 +1241,7 @@ function openConnect() {
     ),
   )
   document.body.append(scrim)
+  renderList()
 }
 
 function reconnect() {
