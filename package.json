@@ -1,0 +1,24 @@
+{
+  "name": "hermes-lcars-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Star Trek LCARS interface for the Hermes agent gateway.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/bridge.mjs",
+    "dev": "node server/bridge.mjs --dev",
+    "spawn": "node server/bridge.mjs --spawn",
+    "check": "node --check server/bridge.mjs && node scripts/check-syntax.mjs"
+  },
+  "keywords": [
+    "hermes",
+    "lcars",
+    "star-trek",
+    "agent",
+    "ui"
+  ],
+  "license": "MIT"
+}

@@ -1,0 +1,748 @@
+// app.js — HERMES · LCARS Interface
+import { GatewayClient } from './rpc.js'
+import {
+  $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
+} from './util.js'
+
+const VER = 'v1.0'
+
+// ── configuration ───────────────────────────────────────────────────────────
+const boot = window.__HERMES_UI__ || null // injected by the bridge
+const managed = Boolean(boot)
+
+const cfg = {
+  gateway: localStorage.getItem('hermes.gateway') || (boot ? location.origin : 'http://127.0.0.1:9119'),
+  token: localStorage.getItem('hermes.token') || window.__HERMES_SESSION_TOKEN__ || '',
+}
+
+function wsUrl() {
+  const base = managed ? location.origin : cfg.gateway
+  const u = new URL('/api/ws', base)
+  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (!managed && cfg.token) u.searchParams.set('token', cfg.token)
+  return u.toString()
+}
+
+function restUrl(path) {
+  const base = managed ? location.origin : cfg.gateway
+  return new URL(path, base).toString()
+}
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) }
+  if (!managed && cfg.token) headers['X-Hermes-Session-Token'] = cfg.token
+  if (opts.body && !headers['content-type']) headers['content-type'] = 'application/json'
+  const res = await fetch(restUrl(path), { ...opts, headers })
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText)
+    throw new Error(`${res.status} ${text.slice(0, 160)}`)
+  }
+  const ct = res.headers.get('content-type') || ''
+  return ct.includes('application/json') ? res.json() : res.text()
+}
+
+// ── state ───────────────────────────────────────────────────────────────────
+const state = {
+  view: 'comms',
+  conn: 'idle',
+  ready: null,
+  status: null,
+  stats: null,
+  hermesVersion: '',
+  sessions: [],
+  sessionId: null,
+  storedId: null,
+  info: null,
+  messages: [],
+  tools: new Map(),
+  feed: [],
+  usage: null,
+  streaming: false,
+  toolCount: 0,
+}
+
+const feedPush = (kind, text) => {
+  state.feed.unshift({ t: fmtClock(), kind, text })
+  state.feed = state.feed.slice(0, 80)
+  if (state.view === 'comms') renderFeed()
+}
+
+// ── gateway client ──────────────────────────────────────────────────────────
+const gw = new GatewayClient({
+  url: wsUrl(),
+  onState: (s, detail) => {
+    state.conn = s
+    paintConnection(s, detail)
+    if (s === 'open') onConnected()
+  },
+  onEvent: onGatewayEvent,
+  onLog: (kind, detail) => { if (kind === 'protocol_error') toast('Protocol desync from gateway', 'err') },
+})
+
+function paintConnection(s, detail) {
+  const lamp = $('#lamp-link')
+  lamp.className = 'lamp ' + (s === 'open' ? 'on green' : s === 'connecting' || s === 'reconnecting' ? 'on amber' : s === 'error' ? 'on red' : '')
+  const map = { idle: 'standby', connecting: 'hailing…', open: 'online', reconnecting: `re-acquiring (${detail?.attempt || ''})`, closed: 'offline', error: 'fault' }
+  $('#ft-link').textContent = map[s] || s
+  $('#rail-status').innerHTML = `<b>Uplink</b>${esc(map[s] || s)}`
+}
+
+let deepLinked = false
+async function onConnected() {
+  try {
+    const st = await api('/api/status')
+    state.status = st
+    state.hermesVersion = st.version || ''
+    $('#ft-hermes').textContent = st.version || '—'
+    $('#rd-vessel').textContent = st.hermes_home ? st.hermes_home.split('/').pop() : 'Hermes'
+    if (state.view === 'systems') renderView()
+  } catch (e) { /* status is optional */ }
+  refreshSessions()
+  if (!deepLinked) {
+    deepLinked = true
+    const q = new URLSearchParams(location.search)
+    if (q.get('new')) newSession()
+    else if (q.get('session')) resumeSession(q.get('session'))
+  }
+}
+
+// ── gateway events ──────────────────────────────────────────────────────────
+function onGatewayEvent(type, payload, params) {
+  const sid = params.session_id
+  const forActive = !sid || !state.sessionId || sid === state.sessionId
+
+  switch (type) {
+    case 'gateway.ready':
+      state.ready = payload
+      feedPush('ready', 'Gateway ready · protocol online')
+      break
+    case 'message.start':
+      if (forActive) startAssistant()
+      break
+    case 'message.delta':
+      if (!forActive) break
+      appendDelta(payload.text ?? '')
+      break
+    case 'reasoning.delta':
+    case 'thinking.delta':
+      if (forActive) appendReasoning(payload.text || '')
+      break
+    case 'message.interim':
+      if (forActive && payload.text) appendDelta(payload.text + '\n')
+      break
+    case 'message.complete':
+      if (forActive) finishAssistant(payload)
+      break
+    case 'tool.start':
+      if (forActive) startTool(payload)
+      feedPush('tool', `<b>${esc(payload.name)}</b> dispatched`)
+      break
+    case 'tool.complete':
+      if (forActive) finishTool(payload)
+      feedPush('tool', `<b>${esc(payload.name)}</b> complete${payload.duration_s ? ` · ${payload.duration_s.toFixed(1)}s` : ''}`)
+      break
+    case 'tool.generating':
+      feedPush('tool', `composing <b>${esc(payload.name)}</b>…`)
+      break
+    case 'session.usage':
+      state.usage = payload
+      renderMeters()
+      break
+    case 'status.update':
+      $('#ft-msg').textContent = payload.text || ''
+      feedPush('status', esc(payload.text || ''))
+      break
+    case 'session.title':
+      if (payload.session_id) updateSessionTitle(payload.session_id, payload.title)
+      break
+    case 'sessions.changed':
+      refreshSessions()
+      break
+    case 'session.info':
+      if (forActive) { state.info = payload; paintModel() }
+      break
+    case 'error':
+    case 'gateway.protocol_error':
+      toast(payload.message || payload.preview || 'Gateway error', 'err')
+      feedPush('error', esc(payload.message || 'error'))
+      break
+    case 'notice':
+      toast(payload.text || payload.message || 'Notice')
+      break
+    default:
+      if (type && !type.includes('delta') && type !== 'session.usage') feedPush(type, JSON.stringify(payload).slice(0, 120))
+  }
+}
+
+// ── transcript operations ───────────────────────────────────────────────────
+function startAssistant() {
+  state.streaming = true
+  state.tools = new Map()
+  state.messages.push({ role: 'assistant', text: '', reasoning: '', ts: Date.now() / 1000 })
+  appendMessageNode(state.messages.length - 1)
+  scrollTranscript()
+  setBusy(true)
+}
+
+function appendDelta(text) {
+  if (!text) return
+  const last = state.messages[state.messages.length - 1]
+  if (!last || last.role !== 'assistant') { startAssistant() }
+  const m = state.messages[state.messages.length - 1]
+  m.text = (m.text || '') + text
+  const node = document.querySelector(`[data-msg="${state.messages.length - 1}"] .msg__body`)
+  if (node) { node.innerHTML = markdown(m.text); node.classList.add('stream-cursor') }
+  scrollTranscript()
+}
+
+function appendReasoning(text) {
+  if (!text) return
+  let last = state.messages[state.messages.length - 1]
+  if (!last || last.role !== 'assistant') { startAssistant(); last = state.messages[state.messages.length - 1] }
+  last.reasoning = (last.reasoning || '') + text
+  const el = document.querySelector(`[data-msg="${state.messages.length - 1}"] .msg__reasoning`)
+  if (el) el.textContent = last.reasoning
+  else appendMessageNode(state.messages.length - 1)
+  scrollTranscript()
+}
+
+function finishAssistant(payload) {
+  state.streaming = false
+  const m = state.messages[state.messages.length - 1]
+  if (m && m.role === 'assistant') {
+    if ((!m.text || !m.text.trim()) && typeof payload.text === 'string' && payload.text.trim()) m.text = payload.text
+    m.status = payload.status
+    m.ts = Date.now() / 1000
+  }
+  appendMessageNode(state.messages.length - 1, true)
+  if (payload.usage) { state.usage = { ...(state.usage || {}), usage: payload.usage }; renderMeters() }
+  setBusy(false)
+  scrollTranscript()
+}
+
+function startTool(p) {
+  state.toolCount++
+  $('#lamp-tools').classList.add('on', 'amber')
+  const card = {
+    id: p.tool_id, name: p.name, context: p.context, args: p.args, argsText: p.args_text,
+    status: 'run', startedAt: performance.now(),
+  }
+  state.tools.set(p.tool_id, card)
+  const holder = $('#transcript-inner')
+  const node = toolNode(card)
+  holder.append(node)
+  scrollTranscript()
+}
+
+function finishTool(p) {
+  const card = state.tools.get(p.tool_id) || { id: p.tool_id, name: p.name }
+  Object.assign(card, {
+    status: p.error ? 'err' : 'done', result: p.result, summary: p.summary, resultText: p.result_text,
+    duration: p.duration_s, diff: p.inline_diff,
+  })
+  state.tools.set(p.tool_id, card)
+  const node = document.querySelector(`.tool[data-id="${cssEscape(p.tool_id)}"]`)
+  if (node) node.replaceWith(toolNode(card, true))
+  $('#lamp-tools').classList.remove('on')
+  scrollTranscript()
+}
+
+function toolNode(card, done = false) {
+  const running = card.status === 'run'
+  const body = h('div', { class: 'tool__body' })
+  if (card.args || card.argsText) body.append(h('div', { class: 'tool__label' }, 'Arguments'), h('pre', {}, card.argsText || JSON.stringify(card.args, null, 2)))
+  if (card.diff) body.append(h('div', { class: 'tool__label' }, 'Diff'), h('pre', {}, card.diff))
+  if (card.result !== undefined || card.resultText) body.append(h('div', { class: 'tool__label' }, 'Result'), h('pre', {}, card.resultText || JSON.stringify(card.result, null, 2).slice(0, 6000)))
+  const status = h('span', { class: `tool__status ${running ? 'run' : card.status === 'err' ? 'err' : 'done'}` },
+    running ? 'running…' : card.status === 'err' ? 'error' : (card.duration ? `${card.duration.toFixed(1)}s` : 'complete'))
+  const node = h('div', { class: 'tool', dataset: { id: card.id } },
+    h('div', { class: 'tool__head', onclick: (e) => node.classList.toggle('open') },
+      h('span', { class: 'tool__name' }, card.name || 'tool'),
+      card.context ? h('span', { class: 'tool__ctx' }, card.context) : '',
+      card.summary ? h('span', { class: 'tool__ctx' }, String(card.summary).slice(0, 90)) : '',
+      status,
+    ),
+    body,
+  )
+  if (done && card.status === 'err') node.classList.add('open')
+  return node
+}
+
+function appendMessageNode(index, replace = false) {
+  const m = state.messages[index]
+  if (!m) return
+  const holder = $('#transcript-inner')
+  if (!holder) return
+  const node = messageNode(m, index)
+  const existing = holder.querySelector(`[data-msg="${index}"]`)
+  if (existing) existing.replaceWith(node)
+  else holder.append(node)
+}
+
+function messageNode(m, index) {
+  const isUser = m.role === 'user'
+  const isSystem = m.role === 'system' || m.role === 'tool'
+  const cls = isUser ? 'msg--user' : isSystem ? 'msg--system' : 'msg--assistant'
+  const who = isUser ? 'Operator' : isSystem ? (m.name || 'System') : 'Hermes'
+  const body = h('div', { class: 'msg__body' })
+  body.innerHTML = markdown(m.text || '')
+  if (state.streaming && index === state.messages.length - 1 && !isUser) body.classList.add('stream-cursor')
+  const children = [
+    h('div', { class: 'msg__head' },
+      h('span', { class: 'msg__who' }, who),
+      h('span', { class: 'msg__meta' }, `${timeOf(m.ts)} · ${isUser ? 'inbound' : 'reply'}`),
+      !isUser && !isSystem ? copyBtn(m.text) : '',
+    ),
+    body,
+  ]
+  if (m.reasoning) children.push(h('div', { class: 'msg__reasoning' }, m.reasoning))
+  return h('div', { class: `msg ${cls}`, dataset: { msg: index } }, ...children)
+}
+
+function copyBtn(text) {
+  return h('button', { class: 'iconbtn', title: 'Copy', style: 'width:26px;height:22px;font-size:12px', onclick: () => copy(text || '') }, '⧉')
+}
+
+function cssEscape(s) { return String(s).replace(/["\\]/g, '\\$&') }
+
+function scrollTranscript() {
+  const body = $('#transcript')
+  if (body) body.scrollTop = body.scrollHeight
+}
+
+function setBusy(busy) {
+  state.streaming = busy
+  $('#lamp-busy').className = 'lamp ' + (busy ? 'on amber' : '')
+  const st = $('#tx-status'); if (st) st.textContent = busy ? 'transmitting…' : 'idle'
+  const stop = $('#btn-stop'); if (stop) stop.disabled = !busy
+}
+
+function paintModel() {
+  const model = state.info?.model || state.ready?.skin?.name || '—'
+  $('#rd-model').textContent = model ? String(model).split('/').pop() : '—'
+  const chip = $('#comms-model'); if (chip) chip.textContent = model || '—'
+}
+
+// ── sessions ────────────────────────────────────────────────────────────────
+async function refreshSessions() {
+  try {
+    const res = await gw.request('session.list', { limit: 60 })
+    state.sessions = res.sessions || []
+    if (state.view === 'sessions') renderView()
+  } catch (e) { /* transient */ }
+}
+
+async function resumeSession(id) {
+  try {
+    toast('Opening session…')
+    const res = await gw.request('session.resume', { session_id: id, inline_images: false }, 60_000)
+    state.sessionId = res.session_id
+    state.storedId = res.resumed || id
+    state.info = res.info || null
+    hydrateTranscript(res.messages || [])
+    setView('comms')
+    paintSessionChrome()
+    scrollTranscript()
+  } catch (e) {
+    toast(`Could not open session: ${e.message || e}`, 'err')
+  }
+}
+
+async function newSession() {
+  try {
+    const res = await gw.request('session.create', { source: 'desktop' })
+    state.sessionId = res.session_id
+    state.storedId = res.stored_session_id || res.session_id
+    state.info = res.info || null
+    state.messages = []
+    state.tools = new Map()
+    state.usage = null
+    setView('comms')
+    paintSessionChrome()
+    scrollTranscript()
+    $('#composer-input')?.focus()
+  } catch (e) {
+    toast(`Could not create session: ${e.message || e}`, 'err')
+  }
+}
+
+function hydrateTranscript(messages) {
+  state.messages = []
+  state.tools = new Map()
+  for (const m of messages) {
+    if (m.role === 'user') state.messages.push({ role: 'user', text: m.text, ts: m.timestamp })
+    else if (m.role === 'assistant') {
+      if ((m.text && m.text.trim()) || m.reasoning) state.messages.push({ role: 'assistant', text: m.text || '', reasoning: m.reasoning || m.reasoning_content || '', ts: m.timestamp })
+    } else if (m.role === 'tool') {
+      state.tools.set(m.tool_call_id, { id: m.tool_call_id, name: m.name, context: m.context, args: m.args, status: 'done', ts: m.timestamp })
+    }
+  }
+}
+
+function paintSessionChrome() {
+  $('#rd-session').textContent = state.sessionId ? shortId(state.sessionId) : '—'
+  paintModel()
+}
+
+function updateSessionTitle(sid, title) {
+  const s = state.sessions.find((x) => x.id === sid || x.id === state.storedId)
+  if (s) s.title = title
+  if (state.view === 'sessions') renderView()
+}
+
+// ── composer ────────────────────────────────────────────────────────────────
+async function send() {
+  const ta = $('#composer-input')
+  if (!ta) return
+  const text = ta.value.trim()
+  if (!text) return
+  if (!state.sessionId) {
+    await newSession()
+    if (!state.sessionId) return
+  }
+  ta.value = ''
+  autoGrow(ta)
+  state.messages.push({ role: 'user', text, ts: Date.now() / 1000 })
+  appendMessageNode(state.messages.length - 1)
+  scrollTranscript()
+  try {
+    setBusy(true)
+    await gw.request('prompt.submit', { session_id: state.sessionId, text }, 300_000)
+  } catch (e) {
+    setBusy(false)
+    toast(`Transmission failed: ${e.message || e}`, 'err')
+  }
+}
+
+async function stop() {
+  if (!state.sessionId) return
+  try {
+    await gw.request('session.interrupt', { session_id: state.sessionId })
+    toast('Interrupt sent')
+  } catch (e) { toast(`Stop failed: ${e.message || e}`, 'err') }
+}
+
+// ── views ───────────────────────────────────────────────────────────────────
+function setView(v) {
+  state.view = v
+  document.querySelectorAll('.nav[data-view]').forEach((n) => n.classList.toggle('active', n.dataset.view === v))
+  renderView()
+}
+
+function renderView() {
+  const main = $('#main')
+  main.innerHTML = ''
+  if (state.view === 'comms') return renderComms(main)
+  if (state.view === 'sessions') return renderSessions(main)
+  if (state.view === 'systems') return renderSystems(main)
+  if (state.view === 'models') return renderModels(main)
+  if (state.view === 'about') return renderAbout(main)
+}
+
+function strap(title, crumb, ...right) {
+  return h('div', { class: 'strap' },
+    h('span', { class: 'strap__title' }, title),
+    h('span', { class: 'strap__crumb' }, crumb),
+    h('span', { class: 'strap__spacer' }),
+    ...right,
+  )
+}
+
+function renderComms(main) {
+  main.append(
+    strap('Comms', 'Subspace channel · text', 
+      h('span', { class: 'chip lav', id: 'comms-model' }, state.info?.model || '—'),
+      h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
+      h('button', { class: 'btn btn--sm btn--red', id: 'btn-stop', onclick: stop, disabled: !state.streaming }, 'Stop'),
+    ),
+    h('div', { class: 'workspace' },
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel__bar' },
+          h('span', { class: 'panel__tag' }, 'Transcript'),
+          h('span', { class: 'panel__label' }, state.storedId ? shortId(state.storedId) : 'no channel'),
+          h('span', { class: 'panel__spacer' }),
+          h('span', { class: 'panel__label', id: 'tx-status' }, state.streaming ? 'transmitting…' : 'idle'),
+        ),
+        h('div', { class: 'panel__body', id: 'transcript' }, h('div', { class: 'transcript', id: 'transcript-inner' })),
+        composer(),
+      ),
+      h('aside', { class: 'workspace__side panel' },
+        h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Telemetry'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, 'live')),
+        h('div', { class: 'panel__body' },
+          h('div', { class: 'meter', id: 'meters' }),
+          h('div', { class: 'feed', id: 'feed' }),
+        ),
+      ),
+    ),
+  )
+  renderTranscript()
+  renderFeed()
+  renderMeters()
+  paintModel()
+  setBusy(state.streaming)
+}
+
+function composer() {
+  const ta = h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter for new line)' })
+  ta.addEventListener('input', () => autoGrow(ta))
+  ta.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  })
+  return h('div', { class: 'composer' },
+    h('div', { class: 'composer__field' }, ta),
+    h('div', { class: 'composer__actions' },
+      h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
+      h('span', { class: 'composer__hint' }, 'Enter ↵'),
+    ),
+  )
+}
+
+function renderTranscript() {
+  const holder = $('#transcript-inner')
+  if (!holder) return
+  holder.innerHTML = ''
+  if (!state.messages.length && !state.tools.size) {
+    holder.append(h('div', { class: 'empty' },
+      h('div', { class: 'warp' }, h('i'), h('i'), h('i'), h('i'), h('i')),
+      h('h2', {}, 'Awaiting orders'),
+      h('p', {}, state.sessionId ? 'Channel open. Type an order below and transmit.' : 'No channel is open. Select “New channel”, or open one from Sessions.'),
+    ))
+    return
+  }
+  state.messages.forEach((m, i) => holder.append(messageNode(m, i)))
+  if (state.tools.size) holder.append(h('div', { class: 'panel__label', style: 'margin-top:8px' }, 'Tool activity'))
+  for (const card of state.tools.values()) holder.append(toolNode(card, true))
+}
+
+function renderFeed() {
+  const el = $('#feed')
+  if (!el) return
+  el.innerHTML = ''
+  if (!state.feed.length) { el.append(h('div', { class: 'panel__label' }, 'No traffic yet.')); return }
+  for (const f of state.feed.slice(0, 30)) {
+    el.append(h('div', { class: 'feed__item' },
+      h('span', { class: 'feed__t' }, f.t),
+      h('span', { class: 'feed__x', html: f.text }),
+    ))
+  }
+}
+
+function renderMeters() {
+  const el = $('#meters')
+  if (!el) return
+  el.innerHTML = ''
+  const u = state.usage || {}
+  const usage = u.usage || {}
+  const ctx = usage.context_tokens ?? u.context_tokens ?? 0
+  const len = usage.context_length ?? u.context_length ?? 0
+  const pct = len ? Math.min(100, Math.round((ctx / len) * 100)) : 0
+  el.append(
+    meter('Context', `${fmtNum(ctx)} / ${len ? fmtNum(len) : '—'}`, pct),
+    meter('Input tokens', fmtNum(usage.input_tokens ?? u.input_tokens ?? 0), null, 'lav'),
+    meter('Output tokens', fmtNum(usage.output_tokens ?? u.output_tokens ?? 0), null, 'blue'),
+    meter('API calls', fmtNum(usage.api_calls ?? u.api_calls ?? 0), null, 'teal'),
+  )
+}
+
+function meter(label, value, pct, accent = '') {
+  const row = h('div', { class: 'meter__row' }, h('span', {}, label), h('b', {}, value))
+  if (pct == null) return h('div', { style: 'margin-bottom:10px' }, row)
+  const cls = pct > 88 ? 'crit' : pct > 66 ? 'warn' : ''
+  return h('div', { style: 'margin-bottom:10px' }, row, h('div', { class: 'meter__bar' }, h('div', { class: `meter__fill ${cls}`, style: `width:${pct}%` })))
+}
+
+function renderSessions(main) {
+  const list = h('div', { class: 'list' })
+  if (!state.sessions.length) list.append(h('div', { class: 'empty' }, h('h2', {}, 'No logs'), h('p', {}, 'No stored sessions were found on this vessel.')))
+  state.sessions.forEach((s, i) => {
+    list.append(h('div', { class: `card ${s.id === state.storedId ? 'active' : ''}`, onclick: () => resumeSession(s.id) },
+      h('div', { class: 'card__idx' }, String(i + 1).padStart(2, '0')),
+      h('div', { class: 'card__main' },
+        h('div', { class: 'card__title' }, s.title || s.preview || s.id),
+        h('div', { class: 'card__preview' }, s.preview || '—'),
+      ),
+      h('div', { class: 'card__meta' },
+        h('span', {}, `${s.message_count} msgs`),
+        h('span', {}, relTime(s.started_at)),
+      ),
+    ))
+  })
+  main.append(
+    strap('Sessions', `${state.sessions.length} stored logs`,
+      h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshSessions }, 'Refresh'),
+    ),
+    h('section', { class: 'panel', style: 'flex:1' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Log archive'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, 'select to open')),
+      h('div', { class: 'panel__body' }, list),
+    ),
+  )
+}
+
+function renderSystems(main) {
+  const st = state.status || {}
+  const stats = state.stats || {}
+  const wrap = h('div', { class: 'grid' })
+  const card = (k, v, note, accent) => h('div', { class: `stat ${accent || ''}` },
+    h('div', { class: 'stat__k' }, k),
+    h('div', { class: 'stat__v', html: v }),
+    note ? h('div', { class: 'stat__note' }, note) : '',
+  )
+  wrap.append(
+    card('Overall', st.overall === 'ok' ? 'NOMINAL' : esc(String(st.overall || '—')), st.gateway_state || '', st.overall === 'ok' ? 'green' : ''),
+    card('Hermes', esc(st.version || '—'), st.release_date || '', 'lav'),
+    card('Gateway', st.gateway_running ? 'RUNNING' : 'STOPPED', `pid ${st.gateway_pid || '—'}`, st.gateway_running ? 'green' : ''),
+    card('Active agents', esc(String(st.active_agents ?? 0)), `${st.active_sessions ?? 0} sessions`, 'blue'),
+    card('Disk', st.disk ? `${st.disk.used_percent}%` : '—', st.disk ? `${fmtNum(st.disk.free_mb)} MB free` : '', st.disk && st.disk.pressure !== 'ok' ? '' : 'teal'),
+    card('Profiles', esc((st.profiles || []).join(', ') || '—'), st.gateway_mode || '', 'lav'),
+  )
+  main.append(
+    strap('Systems', 'Diagnostics · status',
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshStatus }, 'Refresh'),
+      h('button', { class: 'btn btn--sm btn--blue', onclick: renderStats }, 'Load stats'),
+    ),
+    h('section', { class: 'panel', style: 'flex:1' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Systems status'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, st.connection || 'local')),
+      h('div', { class: 'panel__body' }, wrap),
+    ),
+  )
+}
+
+function renderModels(main) {
+  const body = h('div', {})
+  body.append(h('div', { class: 'empty' }, h('h2', {}, 'Loading crew manifest…')))
+  main.append(
+    strap('Crew', 'Model providers',
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadModels(main) }, 'Refresh'),
+    ),
+    h('section', { class: 'panel', style: 'flex:1' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Provider manifest'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label', id: 'crew-count' }, '')),
+      h('div', { class: 'panel__body', id: 'crew-body' }, body),
+    ),
+  )
+  loadModels(main)
+}
+
+async function loadModels(main) {
+  const holder = $('#crew-body')
+  if (!holder) return
+  try {
+    const res = await gw.request('model.options', {})
+    const providers = res.providers || []
+    holder.innerHTML = ''
+    $('#crew-count') && ($('#crew-count').textContent = `${providers.length} providers`)
+    for (const p of providers) {
+      holder.append(h('div', { class: 'model' },
+        h('span', { class: 'model__provider' }, p.name || p.slug),
+        h('span', { class: 'model__name' }, `${(p.models || []).length} models · ${(p.featured_models || [])[0] || (p.models || [])[0] || ''}`),
+        h('span', { class: `badge ${p.is_current ? 'current' : p.authenticated ? '' : 'off'}` }, p.is_current ? 'current' : p.authenticated ? 'linked' : 'offline'),
+      ))
+    }
+    if (!providers.length) holder.append(h('div', { class: 'empty' }, h('h2', {}, 'No providers'), h('p', {}, 'No model providers are configured on this vessel.')))
+  } catch (e) {
+    holder.innerHTML = ''
+    holder.append(h('div', { class: 'empty' }, h('h2', {}, 'Manifest unavailable'), h('p', {}, String(e.message || e))))
+  }
+}
+
+function renderAbout(main) {
+  main.append(
+    strap('About', 'LCARS · interface'),
+    h('section', { class: 'panel', style: 'flex:1' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Library Computer'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, VER)),
+      h('div', { class: 'panel__body' }, h('div', { class: 'grid' },
+        h('div', { class: 'stat' }, h('div', { class: 'stat__k' }, 'Interface'), h('div', { class: 'stat__v' }, 'LCARS'), h('div', { class: 'stat__note' }, 'Library Computer Access/Retrieval System')),
+        h('div', { class: 'stat lav' }, h('div', { class: 'stat__k' }, 'Agent'), h('div', { class: 'stat__v', html: esc(state.hermesVersion || 'Hermes') }), h('div', { class: 'stat__note' }, 'Hermes agent gateway')),
+        h('div', { class: 'stat blue' }, h('div', { class: 'stat__k' }, 'Transport'), h('div', { class: 'stat__v' }, 'JSON-RPC'), h('div', { class: 'stat__note' }, '/api/ws')),
+        h('div', { class: 'stat teal' }, h('div', { class: 'stat__k' }, 'Privacy'), h('div', { class: 'stat__v' }, managed ? 'PROXIED' : 'DIRECT'), h('div', { class: 'stat__note' }, managed ? 'Token held by bridge' : 'Token in browser')),
+        h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Enter transmit · Shift+Enter newline'), h('div', { class: 'stat__note' }, 'Nav: 1–5 below')),
+      )),
+    ),
+  )
+}
+
+async function refreshStatus() {
+  try { state.status = await api('/api/status'); if (state.view === 'systems') renderView() } catch (e) { toast(String(e.message || e), 'err') }
+}
+async function renderStats() {
+  try { state.stats = await api('/api/system/stats'); toast('System statistics loaded', 'ok'); if (state.view === 'systems') renderView() } catch (e) { toast(String(e.message || e), 'err') }
+}
+
+// ── connection modal ────────────────────────────────────────────────────────
+function openConnect() {
+  const existing = $('#connect-scrim')
+  if (existing) existing.remove()
+  const gwField = h('input', { id: 'cfg-gw', value: managed ? location.origin : cfg.gateway, disabled: managed })
+  const tokField = h('input', { id: 'cfg-tok', type: 'password', value: managed ? '' : cfg.token, placeholder: managed ? '(handled by bridge)' : 'dashboard session token', disabled: managed })
+  const scrim = h('div', { class: 'scrim', id: 'connect-scrim', onclick: (e) => { if (e.target === scrim) scrim.remove() } },
+    h('div', { class: 'modal' },
+      h('div', { class: 'modal__bar' }, 'Uplink Configuration'),
+      h('div', { class: 'modal__body' },
+        h('div', { class: 'field' }, h('label', {}, 'Gateway endpoint'), gwField),
+        h('div', { class: 'field' }, h('label', {}, 'Access code'), tokField),
+        h('div', { class: 'hint' }, managed
+          ? 'This interface is running through the local bridge; the session token is held server-side and never exposed to the browser.'
+          : 'Direct mode: the token is stored in this browser and sent to the gateway. For the most secure setup, run the interface via the bridge (npm start) so the token never leaves the server.'),
+        h('div', { class: 'modal__actions' },
+          h('button', { class: 'btn btn--ghost', onclick: () => scrim.remove() }, 'Cancel'),
+          !managed ? h('button', { class: 'btn btn--blue', onclick: () => {
+            cfg.gateway = $('#cfg-gw').value.trim()
+            cfg.token = $('#cfg-tok').value
+            localStorage.setItem('hermes.gateway', cfg.gateway)
+            localStorage.setItem('hermes.token', cfg.token)
+            scrim.remove()
+            reconnect()
+          } }, 'Reconnect') : '',
+          managed ? h('button', { class: 'btn', onclick: () => scrim.remove() }, 'Close') : '',
+        ),
+      ),
+    ),
+  )
+  document.body.append(scrim)
+}
+
+function reconnect() {
+  gw.disconnect()
+  gw.url = wsUrl()
+  gw.connect()
+  toast('Re-hailing gateway…')
+}
+
+// ── toasts ──────────────────────────────────────────────────────────────────
+function toast(text, kind = '') {
+  const t = h('div', { class: `toast ${kind}` }, text)
+  $('#toasts').append(t)
+  setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .4s'; setTimeout(() => t.remove(), 400) }, 4200)
+}
+
+function fmtNum(n) {
+  const v = Number(n)
+  if (!isFinite(v)) return '0'
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k'
+  return String(v)
+}
+
+// ── clock ───────────────────────────────────────────────────────────────────
+function tick() {
+  $('#rd-clock').innerHTML = `${fmtClock()}<br /><span id="rd-date">${fmtDate()}</span>`
+  $('#rd-stardate').textContent = stardate()
+}
+setInterval(tick, 1000)
+tick()
+
+// ── boot ────────────────────────────────────────────────────────────────────
+$('#ft-ver').textContent = `${VER}${managed ? ' · bridge' : ''}`
+document.querySelectorAll('.nav[data-view]').forEach((n) => n.addEventListener('click', () => setView(n.dataset.view)))
+$('#btn-connect').addEventListener('click', openConnect)
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) return
+  const map = { '1': 'comms', '2': 'sessions', '3': 'systems', '4': 'models', '5': 'about' }
+  if (map[e.key]) setView(map[e.key])
+})
+
+setView('comms')
+if (!cfg.gateway && !managed) openConnect()
+const initialView = new URLSearchParams(location.search).get('view')
+if (initialView) setView(initialView)
+gw.connect()
