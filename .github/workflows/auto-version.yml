@@ -1,0 +1,145 @@
+name: Auto version bump
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Bump level when no PR labels apply (major / minor / build)'
+        required: true
+        default: 'build'
+        type: choice
+        options:
+          - major
+          - minor
+          - build
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: Bump version, changelog & tag
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Pick the bump level from PR labels
+        id: level
+        run: |
+          set -euo pipefail
+          WANTED=()
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            WANTED=("${{ inputs.bump }}")
+          else
+            mapfile -t LABELS < <(jq -r '.pull_request.labels[]?.name // empty' "$GITHUB_EVENT_PATH" | sort -u)
+            for LABEL in "${LABELS[@]}"; do
+              case "$LABEL" in major|minor|build|patch) WANTED+=("$LABEL") ;; esac
+            done
+          fi
+          if [ ${#WANTED[@]} -eq 0 ]; then
+            echo "::notice::No release label (major/minor/build) on this PR — nothing gets bumped."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ${#WANTED[@]} -gt 1 ]; then
+            echo "::error::Exactly one release label per PR, got: ${WANTED[*]}"
+            exit 1
+          fi
+          # `build` (or `patch`) is the third SemVer digit — npm calls that level "patch".
+          case "${WANTED[0]}" in
+            build|patch) LEVEL="patch" ;;
+            *)           LEVEL="${WANTED[0]}" ;;
+          esac
+          echo "level=$LEVEL" >> "$GITHUB_OUTPUT"
+
+      - name: Bump version, update changelog, tag and push
+        id: do
+        if: steps.level.outputs.skipped != 'true'
+        run: |
+          set -euo pipefail
+          NEWV="$(npm version "${{ steps.level.outputs.level }}" --no-git-tag-version | sed 's/^v//')"
+          echo "Version bumped to $NEWV"
+          echo "version=$NEWV" >> "$GITHUB_OUTPUT"
+
+          PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+
+          # Merged PRs since the previous tag become the changelog bullets.
+          echo '[]' > items.json
+          if [ -n "$PREV" ]; then
+            RANGE="$PREV..HEAD" node - <<'ITEMS_EOF' > items.json
+            const { execSync } = require('node:child_process')
+            const log = execSync(`git log ${process.env.RANGE} --merges --pretty=%s`, { encoding: 'utf8' })
+            const nums = [...new Set([...log.matchAll(/#(\d+)/g)].map((m) => m[1]))]
+            const out = []
+            for (const n of nums) {
+              const d = JSON.parse(execSync(`gh pr view ${n} --json title,labels`, { encoding: 'utf8' }))
+              const labels = d.labels.map((l) => l.name)
+              const section = labels.includes('bug') ? 'Fixed' : labels.includes('enhancement') ? 'Added' : 'Changed'
+              out.push({ title: `${d.title} (#${n})`, section })
+            }
+            console.log(JSON.stringify(out))
+          ITEMS_EOF
+          fi
+
+          # Rewrite CHANGELOG.md: new version section + refreshed compare links.
+          ITEMS_FILE=items.json node - <<'CHANGELOG_EOF'
+            const fs = require('node:fs')
+            const { NEWV, PREV, REPO_URL, ITEMS_FILE } = process.env
+            const items = JSON.parse(fs.readFileSync(ITEMS_FILE, 'utf8'))
+            const prev = String(PREV || '').replace(/^v/, '')
+            const date = new Date().toISOString().slice(0, 10)
+
+            const buckets = { Added: [], Changed: [], Fixed: [] }
+            for (const it of items) (buckets[it.section] || buckets.Changed).push(it.title)
+
+            const body = [`## [${NEWV}] - ${date}`, '']
+            for (const key of ['Added', 'Changed', 'Fixed']) {
+              if (buckets[key].length) body.push(`### ${key}`, '', ...buckets[key].map((t) => `- ${t}`), '')
+            }
+
+            const lines = fs.readFileSync('CHANGELOG.md', 'utf8').split('\n')
+            const vi = lines.findIndex((l) => /^## \[\d/.test(l))
+            if (vi < 0) { console.error('CHANGELOG.md has no version section'); process.exit(1) }
+            lines.splice(vi, 0, ...body)
+
+            const li = lines.findIndex((l) => l.startsWith('[Unreleased]: '))
+            if (li >= 0) {
+              lines[li] = `[Unreleased]: ${REPO_URL}/compare/v${NEWV}...HEAD`
+              const link = prev
+                ? `[${NEWV}]: ${REPO_URL}/compare/v${prev}...v${NEWV}`
+                : `[${NEWV}]: ${REPO_URL}/releases/tag/v${NEWV}`
+              lines.splice(li + 1, 0, link)
+            }
+            fs.writeFileSync('CHANGELOG.md', lines.join('\n'))
+          CHANGELOG_EOF
+
+          git config user.name  github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add package.json package-lock.json CHANGELOG.md
+          git commit -m "Bump version to $NEWV"
+          git tag "v$NEWV"
+          git push origin "HEAD:main" "v$NEWV"
+
+      - name: Release
+        if: steps.level.outputs.skipped != 'true'
+        uses: ./.github/workflows/release.yml
+        with:
+          tag: v${{ steps.do.outputs.version }}
