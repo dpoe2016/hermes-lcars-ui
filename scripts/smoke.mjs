@@ -14,6 +14,9 @@ const base = `http://127.0.0.1:${PORT}`
 const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), '--port', String(PORT), '--backend', 'http://127.0.0.1:9'], {
   cwd: root,
   stdio: 'ignore',
+  // Scrub HERMES_UI_* so the loopback smoke run stays hermetic: a LAN bind or
+  // access code exported in the shell profile would gate every static check.
+  env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('HERMES_UI_'))),
 })
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms))
