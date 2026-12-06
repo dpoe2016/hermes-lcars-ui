@@ -22,6 +22,15 @@ node scripts/screenshot.mjs <url> <out.png> [w] [h] [waitMs]
 CI (`.github/workflows/ci.yml`) runs the two node scripts directly on Node 20. There is
 no linter/formatter/config beyond `.editorconfig` (2-space indent, LF, final newline).
 
+Releases are automated by `.github/workflows/release.yml`: pushing a tag `v…` (e.g.
+`v1.1.0`) runs the full test gate (`npm ci` + `npm test`), bundles `public/` + `server/`
+(plus `package.json`, README, LICENSE, CHANGELOG) into `hermes-lcars-ui-<tag>.zip`, and
+creates or updates the matching GitHub release — title `vX.Y.Z — LCARS Operator Console`,
+auto-generated notes, asset re-upload overwrites (`--clobber`). Re-pushing an existing
+tag only updates title + asset, never the notes. Bump `version` in `package.json` and
+update `CHANGELOG.md` before pushing the tag. To cut a release: `git tag v1.1.0 && git
+push origin v1.1.0`.
+
 Gotcha: `check-syntax.mjs` only scans `public/js/` and `server/` — files under `scripts/`
 are **not** syntax-checked, but they are still checked by TypeScript (`npm run check`).
 TypeScript (`tsconfig.json`) covers `public/js`, `server`, and `scripts` with `checkJs`

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Automatic release workflow: pushing a `v…` tag runs the full test gate, bundles
+  `public/` + `server/` (+ package files and docs) into `hermes-lcars-ui-<tag>.zip`,
+  and creates or updates the matching GitHub release with that asset.
+
 ## [1.0.0] - 2026-12-06
 
 A Star Trek LCARS operator console for the Hermes agent gateway. Zero runtime
