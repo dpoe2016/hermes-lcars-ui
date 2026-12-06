@@ -27,7 +27,10 @@ Releases are automated by `.github/workflows/release.yml`: pushing a tag `v…` 
 (plus `package.json`, README, LICENSE, CHANGELOG) into `hermes-lcars-ui-<tag>.zip`, and
 creates or updates the matching GitHub release — title `vX.Y.Z — LCARS Operator Console`,
 auto-generated notes, asset re-upload overwrites (`--clobber`). Re-pushing an existing
-tag only updates title + asset, never the notes.
+tag only updates title + asset, never the notes. If the `NPM_TOKEN` repository
+secret exists, the same run also publishes `package.json`'s version to the npm
+registry (skips versions that are already there; without the secret the step
+announces the skip and the GitHub release still ships).
 
 Version bumps are automated by `.github/workflows/auto-version.yml` — the preferred
 release path. Give a PR exactly one release label — `major`, `minor`, or `build`
