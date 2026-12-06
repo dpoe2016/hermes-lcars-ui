@@ -117,3 +117,21 @@ interface SessionResume {
 type PendingRequest = {
   scrim: HTMLElement
 }
+
+interface FsEntry {
+  name: string
+  path: string
+  is_directory: boolean
+  size: number | null
+  mtime: number | null
+  mime_type: string | null
+  broken_link?: boolean
+}
+
+interface FilePreview {
+  name: string
+  path: string
+  mime: string
+  size: number
+  dataUrl: string
+}
