@@ -86,6 +86,7 @@ npm start
 | `--host` | `HERMES_UI_HOST` | `127.0.0.1` | Bind host |
 | `--backend` | `HERMES_BACKEND_URL` | `http://127.0.0.1:9119` | Hermes gateway base URL |
 | `--token` | `HERMES_SESSION_TOKEN` | — | Dashboard session token (bridge-held) |
+| `--access-code` | `HERMES_UI_ACCESS_CODE` | generated on non-loopback binds | Shared access code gating the interface (HTTP Basic + cookie) |
 | `--spawn` | `HERMES_UI_SPAWN=1` | off | Launch `hermes dashboard` if none is reachable |
 | `--open` | — | off | Open the browser |
 | `--dev` | — | off | Disable static caching |
@@ -107,9 +108,11 @@ Key methods used: `session.list`, `session.create`, `session.resume`,
 
 - The dashboard session token stays **server-side** (bridge mode).
 - Only static files are served locally; `/api/*` and the `/api/ws` upgrade are proxied.
-- The bridge binds to `127.0.0.1` by default — see [SECURITY.md](SECURITY.md) before
-  exposing it to a network. Direct mode (opening the SPA without the bridge) is
-  supported for power users but stores the token in `localStorage`.
+- The bridge binds to `127.0.0.1` by default. To reach it from another machine,
+  bind `--host 0.0.0.0` — a non-loopback bind requires a shared `--access-code`
+  (auto-generated if omitted) and gates every request. See [SECURITY.md](SECURITY.md)
+  before exposing it to a network. Direct mode (opening the SPA without the bridge)
+  is supported for power users but stores the token in `localStorage`.
 
 ## Development
 

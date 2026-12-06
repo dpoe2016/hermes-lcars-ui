@@ -22,9 +22,13 @@ This project is a **local operator interface** for a Hermes agent gateway.
   and is never given a credential. The bridge holds the dashboard session token
   and injects it into the REST header (`X-Hermes-Session-Token`) and the
   WebSocket query string (`?token=`).
-- The bridge binds to `127.0.0.1` by default. **Do not bind it to a public
-  interface** without putting an authenticating reverse proxy in front of it:
-  anyone who can reach the port can drive the agent with the bridge's token.
+- The bridge binds to `127.0.0.1` by default. Binding it to a public interface
+  (`--host 0.0.0.0`) **requires** a shared `--access-code` (`HERMES_UI_ACCESS_CODE`):
+  a non-loopback bind without one auto-generates a code, and every request is
+  gated behind HTTP Basic plus an `HttpOnly` cookie that the same-origin
+  WebSocket upgrade carries. Anyone who knows the code can still drive the agent,
+  so for untrusted networks put an authenticating reverse proxy (or TLS) in front
+  and prefer an SSH tunnel.
 - Only static files are served locally; everything under `/api/*` (HTTP) and
   `/api/*` (WebSocket upgrade) is proxied to the configured Hermes backend.
 - In `--spawn` mode a random session token is generated per run and passed to the

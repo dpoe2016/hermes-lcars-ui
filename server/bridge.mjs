@@ -14,10 +14,12 @@
  *   node server/bridge.mjs [--port 4173] [--host 127.0.0.1]
  *                          [--backend http://127.0.0.1:9119]
  *                          [--token <dashboard-session-token>]
+ *                          [--access-code <code>]  # shared gate for non-loopback binds
  *                          [--spawn]   # start `hermes dashboard` if none is reachable
  *                          [--open]    # open the browser
  *
- * Env equivalents: HERMES_BACKEND_URL, HERMES_SESSION_TOKEN, HERMES_UI_PORT.
+ * Env equivalents: HERMES_BACKEND_URL, HERMES_SESSION_TOKEN, HERMES_UI_PORT,
+ * HERMES_UI_HOST, HERMES_UI_ACCESS_CODE.
  */
 
 import http from 'node:http'
@@ -58,11 +60,56 @@ const SPAWN = has('spawn') || process.env.HERMES_UI_SPAWN === '1'
 const OPEN = has('open')
 const DEV = has('dev')
 
-const backendUrl = new URL(BACKEND)
-const backendIsTls = backendUrl.protocol === 'https:'
-const backendPort = Number(backendUrl.port || (backendIsTls ? 443 : 80))
-const backendHost = backendUrl.hostname
-const backendOrigin = `${backendUrl.protocol}//${backendUrl.host}`
+// ── access gate ─────────────────────────────────────────────────────────────
+// The bridge holds the backend credential, so anyone who can reach its port can
+// drive the agent. Binding to anything but loopback therefore requires a shared
+// access code: HTTP Basic on the first request (the browser prompts, then caches
+// the credential) plus an HttpOnly cookie that the same-origin WebSocket upgrade
+// carries automatically. If a non-loopback bind has no code, one is generated.
+const LOOPBACK_BIND = ['127.0.0.1', '::1', 'localhost'].includes(HOST)
+let ACCESS_CODE = args['access-code'] || process.env.HERMES_UI_ACCESS_CODE || ''
+const ACCESS_GENERATED = !ACCESS_CODE && !LOOPBACK_BIND
+if (ACCESS_GENERATED) ACCESS_CODE = crypto.randomBytes(9).toString('base64url')
+const COOKIE_NAME = 'lcars_gate'
+const COOKIE_VALUE = ACCESS_CODE
+  ? crypto.createHmac('sha256', crypto.randomBytes(32)).update(ACCESS_CODE).digest('base64url')
+  : ''
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a))
+  const bb = Buffer.from(String(b))
+  return ab.length > 0 && ab.length === bb.length && crypto.timingSafeEqual(ab, bb)
+}
+function parseCookies(header) {
+  const out = {}
+  for (const part of String(header || '').split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim())
+  }
+  return out
+}
+function authOk(req) {
+  if (!ACCESS_CODE) return true
+  if (safeEqual(parseCookies(req.headers.cookie)[COOKIE_NAME], COOKIE_VALUE)) return true
+  const header = req.headers.authorization || ''
+  if (header.toLowerCase().startsWith('basic ')) {
+    let decoded = ''
+    try { decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8') } catch { return false }
+    return safeEqual(decoded.slice(decoded.indexOf(':') + 1), ACCESS_CODE)
+  }
+  return false
+}
+const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console", charset="UTF-8"', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
+
+let backendUrl, backendIsTls, backendPort, backendHost, backendOrigin
+function configureBackend(urlStr) {
+  backendUrl = new URL(urlStr)
+  backendIsTls = backendUrl.protocol === 'https:'
+  backendPort = Number(backendUrl.port || (backendIsTls ? 443 : 80))
+  backendHost = backendUrl.hostname
+  backendOrigin = `${backendUrl.protocol}//${backendUrl.host}`
+}
+configureBackend(BACKEND)
 
 // ── logging ─────────────────────────────────────────────────────────────────
 const C = {
@@ -102,6 +149,43 @@ function backendReachable() {
     req.on('timeout', () => { req.destroy(); resolve(false) })
     req.end()
   })
+}
+
+// Probe /api/status to learn whether a dashboard is there and whether it is
+// auth-gated (a non-loopback bind installs the sign-in gate, which refuses the
+// bridge's session token on the WebSocket upgrade).
+function probeBackend() {
+  return new Promise((resolve) => {
+    const req = (backendIsTls ? https : http).request(
+      { host: backendHost, port: backendPort, path: '/api/status', method: 'GET', timeout: 1500 },
+      (res) => {
+        let body = ''
+        res.on('data', (d) => { body += d })
+        res.on('end', () => {
+          let status = null
+          try { status = JSON.parse(body) } catch {}
+          resolve({ reachable: res.statusCode < 500, authRequired: Boolean(status && status.auth_required) })
+        })
+      },
+    )
+    req.on('error', () => resolve({ reachable: false, authRequired: false }))
+    req.on('timeout', () => { req.destroy(); resolve({ reachable: false, authRequired: false }) })
+    req.end()
+  })
+}
+
+function portFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer()
+    srv.once('error', () => resolve(false))
+    srv.once('listening', () => srv.close(() => resolve(true)))
+    srv.listen(port, '127.0.0.1')
+  })
+}
+
+async function findFreePort(start) {
+  for (let p = start; p < start + 50; p++) if (await portFree(p)) return p
+  return start
 }
 
 async function waitForBackend(deadlineMs = 30000) {
@@ -234,11 +318,25 @@ const server = http.createServer((req, res) => {
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
     return
   }
+  if (!authOk(req)) {
+    res.writeHead(401, UNAUTHORIZED).end('Access code required\n')
+    return
+  }
+  if (ACCESS_CODE) {
+    res.setHeader('set-cookie', `${COOKIE_NAME}=${COOKIE_VALUE}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)
+  }
   if (req.url.startsWith('/api/') || req.url === '/api') return proxyRest(req, res)
   if (req.url.startsWith('/assets/') || req.url.startsWith('/dashboard-plugins/')) return proxyRest(req, res)
   serveStatic(req, res)
 })
 server.on('upgrade', (req, socket, head) => {
+  if (!authOk(req)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\n'
+      + 'www-authenticate: Basic realm="LCARS Operator Console", charset="UTF-8"\r\n'
+      + 'Connection: close\r\nContent-Length: 0\r\n\r\n')
+    socket.destroy()
+    return
+  }
   if (req.url.startsWith('/api/') || req.url.startsWith('/assets/')) proxyUpgrade(req, socket, head)
   else socket.destroy()
 })
@@ -253,8 +351,26 @@ process.on('SIGTERM', () => shutdown(0))
 
 async function main() {
   if (SPAWN) {
-    if (await backendReachable()) log(`backend already running at ${C.dim(backendOrigin)}`)
-    else spawnBackend()
+    const probe = await probeBackend()
+    if (probe.reachable && !probe.authRequired) {
+      log(`backend already running at ${C.dim(backendOrigin)}`)
+    } else {
+      if (probe.authRequired) {
+        log(C.dim(`existing backend at ${backendOrigin} is auth-gated; launching a dedicated loopback instance`))
+      }
+      const free = await findFreePort(backendPort)
+      if (free !== backendPort) {
+        log(C.dim(`port ${backendPort} is busy; using ${free}`))
+        configureBackend(`http://127.0.0.1:${free}`)
+      }
+      spawnBackend()
+    }
+  } else if (!TOKEN) {
+    const probe = await probeBackend()
+    if (probe.reachable && probe.authRequired) {
+      log(C.red(`backend at ${backendOrigin} is auth-gated; the bridge cannot attach without a credential`))
+      log(C.dim('  run with --spawn to launch a loopback instance, or bind the dashboard to 127.0.0.1'))
+    }
   }
   const ok = await waitForBackend(SPAWN ? 45000 : 2500)
   if (!ok) {
@@ -265,7 +381,14 @@ async function main() {
     log(`backend ${C.green('online')} ${C.dim(backendOrigin)}${TOKEN ? '' : C.dim(' (no token configured)')}`)
   }
   server.listen(PORT, HOST, () => {
-    log(`LCARS interface at ${C.amber(`http://${HOST}:${PORT}`)}`)
+    const shown = HOST === '0.0.0.0' || HOST === '::' ? '<this-host>' : HOST
+    log(`LCARS interface at ${C.amber(`http://${shown}:${PORT}`)}`)
+    if (ACCESS_CODE) {
+      log(`access code ${C.green(ACCESS_CODE)}${ACCESS_GENERATED ? C.dim(' (generated this run)') : ''} — any username, this as the password`)
+      if (!LOOPBACK_BIND) log(C.dim('reachable on the network; keep this code private'))
+    } else if (!LOOPBACK_BIND) {
+      log(C.red('WARNING: bound to a non-loopback host with no access code'))
+    }
     if (OPEN) openBrowser(`http://${HOST}:${PORT}`)
   })
 }
