@@ -92,8 +92,16 @@ requires Origin to match Host) and appends `?token=` for the loopback upgrade ga
 
 ## Conventions
 
-- Match LCARS tokens/classes in `public/styles/lcars.css` (`.nav`, `.panel`, `.btn`,
-  `.card`) instead of ad-hoc styles.
+- **Everything is LCARS — this is a hard rule, not a preference.** Any UI you add
+  (view, control, list, table, icon, toggle, badge, empty state, …) must look and behave
+  like the rest of the console. Reuse the design system in `public/styles/lcars.css`:
+  the palette (amber/gold, violet/lavender, ice, teal, red on near-black), the
+  display/label/mono fonts, the LCARS pill / elbow / rounded-right shapes, and the
+  per-element left-accent bars. New widgets (segmented controls, breadcrumbs, icon
+  grids, chips, …) get a matching **LCARS class in `lcars.css`** — never ad-hoc inline
+  styles, generic or emoji glyphs, or a third-party UI kit. Icons are inline SVG tinted
+  with the palette tokens. See `.nav`, `.panel`, `.btn`, `.chip`, `.card`, `.badge`,
+  `.seg`, `.crumb`, `.filecell` for the established idiom.
 - When adding data-driven UI, also update `public/js/demo.js` so `?demo=1` and the
   README screenshots keep working offline.
 - Never expose the dashboard session token to the browser; it stays in the bridge.

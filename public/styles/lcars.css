@@ -231,6 +231,7 @@ html, body {
 .nav--mauve { background: var(--mauve); color: var(--gold); }
 .nav--tomato { background: var(--tomato); }
 .nav--teal { background: var(--teal); }
+.nav--lime { background: var(--lime); }
 
 .rail__block { background: var(--panel-2); border-radius: 0 18px 18px 0; padding: 12px 16px; color: var(--text-dim); font-size: 11px; letter-spacing: 0.14em; }
 .rail__block b { color: var(--gold); display: block; font-size: 12px; letter-spacing: 0.2em; margin-bottom: 3px; }
@@ -757,6 +758,76 @@ html, body {
 .cronrow__sched { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--gold); }
 .cronrow__meta { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
 .cronrow .btn { flex: none; }
+
+/* ── Files (managed library) ───────────────────────────────────────────── */
+.filelist { padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.filerow {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  padding: 6px 12px; border: none; background: rgba(255, 255, 255, 0.015);
+  border-left: 4px solid var(--ice); border-radius: 3px 12px 12px 3px;
+  color: var(--text-bright); font-family: var(--font-label); font-size: 13px;
+}
+.filerow:hover { background: rgba(255, 153, 0, 0.07); }
+.filerow--dir { border-left-color: var(--gold); }
+.filerow--img { border-left-color: var(--lavender); }
+.filerow.sel { background: rgba(255, 204, 102, 0.12); border-left-color: var(--gold); }
+.filerow__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filerow__size, .filerow__time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
+
+.filepreview { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.filepreview__head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.filepreview__name { color: var(--text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filepreview__acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.filepreview__img { max-width: 100%; border-radius: 6px; border: 1px solid #23233a; }
+.filepreview__text {
+  font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: #bfe6e6;
+  background: #0a0a14; border-left: 3px solid var(--teal); border-radius: 0 6px 6px 0;
+  padding: 10px 12px; white-space: pre-wrap; word-break: break-word; max-height: 60vh; overflow: auto;
+}
+/* LCARS breadcrumbs */
+.crumbs { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: none; }
+.crumbs::-webkit-scrollbar { height: 0; }
+.crumb {
+  appearance: none; border: none; cursor: pointer; white-space: nowrap;
+  font-family: var(--font-display); font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 3px 10px; border-radius: 4px 12px 12px 4px; background: var(--ice); color: var(--ink);
+}
+.crumb:hover { filter: brightness(1.15); }
+.crumb--cur { background: var(--gold); cursor: default; filter: none; }
+.crumb--dim { background: transparent; color: var(--text-dim); font-style: italic; cursor: default; }
+.crumb__sep { color: var(--text-dim); flex: none; }
+/* Segmented control (List / Icons) — LCARS pills with a left accent bar */
+.seg { display: inline-flex; gap: 6px; flex: none; }
+.seg__btn {
+  appearance: none; border: none; border-left: 4px solid var(--ice);
+  cursor: pointer; background: var(--panel-2); color: var(--ice);
+  font-family: var(--font-display); font-weight: 600; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+  padding: 4px 14px 4px 12px; border-radius: 3px 14px 14px 3px;
+  transition: filter 0.12s, background 0.12s, color 0.12s;
+}
+.seg__btn--icons { border-left-color: var(--lavender); color: var(--lavender); }
+.seg__btn:hover { filter: brightness(1.2); }
+.seg__btn.on { background: var(--ice); color: var(--ink); }
+.seg__btn--icons.on { background: var(--lavender); color: var(--ink); }
+
+/* Icon grid — LCARS tiles with a left accent bar */
+.filegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 12px; }
+.filecell {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer;
+  padding: 14px 10px 12px 14px; background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 2px solid #1b1b2c; border-radius: 6px 18px 18px 6px; color: var(--text-bright); font-family: var(--font-label);
+}
+.filecell::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; border-radius: 4px 0 0 4px; background: var(--ice); }
+.filecell--dir::before { background: var(--gold); }
+.filecell--img::before { background: var(--lavender); }
+.filecell:hover { border-color: var(--gold); }
+.filecell.sel { border-color: var(--gold); background: linear-gradient(180deg, rgba(255, 204, 102, 0.14), rgba(255, 204, 102, 0.04)); }
+.filecell__icon { display: block; width: 46px; height: 46px; }
+.filecell__icon svg { width: 100%; height: 100%; display: block; }
+.filecell--dir .filecell__icon { color: var(--gold); }
+.filecell--img .filecell__icon { color: var(--lavender); }
+.filecell--file .filecell__icon { color: var(--ice); }
+.filecell__name { max-width: 100%; font-size: 12px; letter-spacing: 0.02em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logline {
   display: flex; align-items: baseline; gap: 10px;
   padding: 3px 10px; border-left: 4px solid #23233a; border-radius: 3px 12px 12px 3px;

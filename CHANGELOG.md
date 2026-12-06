@@ -38,6 +38,9 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - **Agent/profile name** — the header shows the active Hermes profile's display
   name (falling back to the profile id); click it to switch the sticky active
   profile.
+- **Files** view — browse the backend's managed file library (`GET /api/files`):
+  navigate directories with LCARS breadcrumbs, preview text/images
+  (`GET /api/files/read`), download, and toggle list / icon-grid view.
 - **Attachments** — attach/drag-drop/paste files and images into a turn
   (`image.attach_bytes` / `file.attach`).
 - **Server→client requests** — answers `approval`, `clarify` and one-string

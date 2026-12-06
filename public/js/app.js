@@ -101,6 +101,13 @@ function errMsg(e) {
   reasoningLive: FeedItem | null
   modelOptions: ModelOptions | null
   serverRequests: string[] | null
+  filesPath: string
+  filesParent: string | null
+  filesEntries: FsEntry[]
+  filePreview: FilePreview | null
+  filesLoaded: boolean
+  filesRoot: string | null
+  filesView: 'list' | 'icons'
 }} */
 const state = {
   view: 'comms',
@@ -124,7 +131,15 @@ const state = {
   reasoningLive: null,
   modelOptions: null,
   serverRequests: null,
+  filesPath: '',
+  filesParent: null,
+  filesEntries: [],
+  filePreview: null,
+  filesLoaded: false,
+  filesRoot: null,
+  filesView: 'list',
 }
+try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -1052,6 +1067,7 @@ function renderView() {
   if (state.view === 'sessions') return renderSessions(main)
   if (state.view === 'systems') return renderSystems(main)
   if (state.view === 'models') return renderModels(main)
+  if (state.view === 'files') return renderFiles(main)
   if (state.view === 'about') return renderAbout(main)
 }
 
@@ -1719,6 +1735,239 @@ async function selectModel(slug, model) {
   }
 }
 
+// ── Files (managed file library) ────────────────────────────────────────────
+// Browse the backend's managed files (`GET /api/files`), preview (`/api/files/read`)
+// and download. Paths come from the server (its own root + denylist); the client
+// never builds them.
+/**
+ * @param {HTMLElement} main
+ */
+function renderFiles(main) {
+  const crumb = state.filesPath ? state.filesPath.split('/').filter(Boolean).slice(-2).join('/') : 'Library'
+  main.append(
+    strap('Files', crumb,
+      h('button', { class: 'btn btn--sm btn--ghost', id: 'files-up', disabled: !state.filesParent, onclick: () => { if (state.filesParent) loadFiles(state.filesParent || '') } }, 'Up'),
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadFiles(state.filesPath) }, 'Refresh'),
+    ),
+    h('div', { class: 'workspace' },
+      h('section', { class: 'panel' },
+        h('div', { class: 'panel__bar' },
+          h('span', { class: 'panel__tag' }, 'Library'),
+          h('div', { class: 'crumbs', id: 'files-crumbs' }),
+          h('span', { class: 'panel__spacer' }),
+          h('span', { class: 'seg' },
+            h('button', { class: `seg__btn seg__btn--list${state.filesView === 'list' ? ' on' : ''}`, id: 'files-view-list', title: 'List view', onclick: () => setFilesView('list') }, 'List'),
+            h('button', { class: `seg__btn seg__btn--icons${state.filesView === 'icons' ? ' on' : ''}`, id: 'files-view-icons', title: 'Icon view', onclick: () => setFilesView('icons') }, 'Icons'),
+          ),
+        ),
+        h('div', { class: 'panel__body' }, h('div', { class: 'filelist', id: 'file-list' }, 'loading…')),
+      ),
+      h('aside', { class: 'workspace__side panel' },
+        h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Preview'), h('span', { class: 'panel__spacer' })),
+        h('div', { class: 'panel__body' }, h('div', { class: 'filepreview', id: 'file-preview' })),
+      ),
+    ),
+  )
+  renderFileList()
+  paintBreadcrumbs()
+  paintFilePreview()
+  if (!state.filesLoaded) loadFiles('')
+}
+
+/**
+ * @param {string} path
+ */
+async function loadFiles(path) {
+  if (demo) { renderFileList(); return }
+  try {
+    const url = path ? `/api/files?path=${encodeURIComponent(path)}` : '/api/files'
+    const res = await api(url)
+    state.filesPath = res && res.path ? String(res.path) : ''
+    state.filesParent = res && res.parent ? String(res.parent) : null
+    state.filesRoot = res && (res.locked_root || res.root) ? String(res.locked_root || res.root) : null
+    state.filesEntries = res && Array.isArray(res.entries) ? res.entries : []
+    state.filesLoaded = true
+    const up = /** @type {HTMLButtonElement | null} */($('#files-up')); if (up) up.disabled = !state.filesParent
+    const label = document.querySelector('.strap__crumb'); if (label && state.view === 'files') label.textContent = state.filesPath ? (state.filesPath.split('/').filter(Boolean).pop() || '/') : 'Library'
+    paintBreadcrumbs()
+    renderFileList()
+  } catch (e) { toast(`Files: ${errMsg(e)}`, 'err') }
+}
+
+// Breadcrumb segments: from the locked root when the server pins one, else from "/".
+function crumbItems() {
+  const path = state.filesPath
+  if (!path) return []
+  const root = state.filesRoot ? state.filesRoot.replace(/\/+$/, '') : null
+  if (root && path.startsWith(root)) {
+    /** @type {{ label: string, path: string }[]} */
+    const items = [{ label: root.split('/').filter(Boolean).pop() || root, path: root }]
+    let acc = root
+    for (const seg of path.slice(root.length).split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
+    return items
+  }
+  /** @type {{ label: string, path: string }[]} */
+  const items = [{ label: 'root', path: '/' }]
+  let acc = ''
+  for (const seg of path.split('/').filter(Boolean)) { acc += '/' + seg; items.push({ label: seg, path: acc }) }
+  return items
+}
+
+function paintBreadcrumbs() {
+  const bar = $('#files-crumbs')
+  if (!bar) return
+  bar.textContent = ''
+  const items = crumbItems()
+  if (!items.length) { bar.append(h('span', { class: 'crumb crumb--dim' }, '—')); return }
+  items.forEach((it, i) => {
+    const last = i === items.length - 1
+    bar.append(h('button', { class: `crumb${last ? ' crumb--cur' : ''}`, title: it.path, disabled: last, onclick: () => { if (!last) loadFiles(it.path) } }, it.label))
+    if (!last) bar.append(h('span', { class: 'crumb__sep' }, '›'))
+  })
+  bar.scrollLeft = bar.scrollWidth
+}
+
+/**
+ * @param {'list' | 'icons'} v
+ */
+function setFilesView(v) {
+  state.filesView = v === 'icons' ? 'icons' : 'list'
+  try { localStorage.setItem('hermes.filesView', state.filesView) } catch { /* private mode */ }
+  const l = $('#files-view-list'); if (l) l.classList.toggle('on', state.filesView === 'list')
+  const ic = $('#files-view-icons'); if (ic) ic.classList.toggle('on', state.filesView === 'icons')
+  renderFileList()
+}
+
+function renderFileList() {
+  const list = $('#file-list')
+  if (!list) return
+  list.textContent = ''
+  if (demo) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(demo mode — file library unavailable)')); return }
+  if (!state.filesEntries.length) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(empty directory)')); return }
+  if (state.filesView === 'icons') {
+    list.className = 'filegrid'
+    for (const e of state.filesEntries) list.append(fileCell(e))
+  } else {
+    list.className = 'filelist'
+    for (const e of state.filesEntries) list.append(fileRow(e))
+  }
+}
+
+/**
+ * @param {FsEntry} e
+ * @returns {HTMLElement}
+ */
+function fileRow(e) {
+  const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+  const sel = state.filePreview && state.filePreview.path === e.path
+  return h('button', { class: `filerow filerow--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
+    h('span', { class: 'filerow__name' }, (e.is_directory ? '▸ ' : '') + e.name),
+    h('span', { class: 'filerow__size' }, e.is_directory ? 'dir' : humanSize(e.size || 0)),
+    h('span', { class: 'filerow__time' }, e.mtime ? relTime(e.mtime) : ''),
+  )
+}
+
+const SVG_DIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
+const SVG_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 18l5-5 3 3 3-3 4 4"/></svg>'
+const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>'
+
+/**
+ * @param {FsEntry} e
+ * @returns {string}
+ */
+function fileIconSvg(e) {
+  if (e.is_directory) return SVG_DIR
+  if ((e.mime_type || '').startsWith('image/')) return SVG_IMG
+  return SVG_FILE
+}
+
+/**
+ * @param {FsEntry} e
+ * @returns {HTMLElement}
+ */
+function fileCell(e) {
+  const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+  const sel = state.filePreview && state.filePreview.path === e.path
+  return h('button', { class: `filecell filecell--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
+    h('span', { class: 'filecell__icon', html: fileIconSvg(e) }),
+    h('span', { class: 'filecell__name' }, e.name),
+  )
+}
+
+/**
+ * @param {FsEntry} e
+ */
+async function loadFilePreview(e) {
+  try {
+    const res = await api(`/api/files/read?path=${encodeURIComponent(e.path)}`)
+    state.filePreview = {
+      name: res.name || e.name, path: res.path || e.path,
+      mime: res.mime_type || e.mime_type || '', size: res.size || 0, dataUrl: res.data_url || '',
+    }
+    renderFileList()
+    paintFilePreview()
+  } catch (e2) { toast(`Read failed: ${errMsg(e2)}`, 'err') }
+}
+
+function paintFilePreview() {
+  const box = $('#file-preview')
+  if (!box) return
+  box.textContent = ''
+  const p = state.filePreview
+  if (!p) { box.append(h('div', { class: 'syslog__empty' }, 'Select a file to preview.')); return }
+  box.append(
+    h('div', { class: 'filepreview__head' },
+      h('span', { class: 'filepreview__name', title: p.path }, p.name),
+      h('span', { class: 'panel__label' }, `${p.mime || 'file'} · ${humanSize(p.size)}`),
+    ),
+    h('div', { class: 'filepreview__acts' },
+      h('button', { class: 'btn btn--sm btn--blue', onclick: () => downloadDataUrl(p.dataUrl, p.name) }, 'Download'),
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: () => copy(p.path) }, 'Copy path'),
+    ),
+  )
+  if (p.mime.startsWith('image/')) box.append(h('img', { class: 'filepreview__img', src: p.dataUrl, alt: p.name }))
+  else if (isTexty(p.mime)) box.append(h('pre', { class: 'filepreview__text' }, decodeDataUrlText(p.dataUrl).slice(0, 200000)))
+  else box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
+}
+
+/**
+ * @param {string} mime
+ * @returns {boolean}
+ */
+function isTexty(mime) {
+  const m = (mime || '').toLowerCase()
+  return m.startsWith('text/') || m.includes('json') || m.includes('xml') || m.includes('javascript') ||
+    m.includes('yaml') || m.includes('shellscript') || m.includes('csv') || m === 'application/x-sh'
+}
+
+/**
+ * @param {string} dataUrl
+ * @returns {string}
+ */
+function decodeDataUrlText(dataUrl) {
+  try {
+    const b64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
+    const bin = atob(b64)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+  } catch { return '' }
+}
+
+/**
+ * @param {string} dataUrl
+ * @param {string} name
+ */
+function downloadDataUrl(dataUrl, name) {
+  if (!dataUrl) return
+  const a = document.createElement('a')
+  a.href = dataUrl
+  a.download = name || 'download'
+  document.body.append(a)
+  a.click()
+  a.remove()
+}
+
 /**
  * @param {HTMLElement} main
  */
@@ -1732,7 +1981,7 @@ function renderAbout(main) {
         h('div', { class: 'stat lav' }, h('div', { class: 'stat__k' }, 'Agent'), h('div', { class: 'stat__v', html: esc(state.agentName) }), h('div', { class: 'stat__note' }, `Hermes agent gateway${state.hermesVersion ? ' · ' + state.hermesVersion : ''}`)),
         h('div', { class: 'stat blue' }, h('div', { class: 'stat__k' }, 'Transport'), h('div', { class: 'stat__v' }, 'JSON-RPC'), h('div', { class: 'stat__note' }, '/api/ws')),
         h('div', { class: 'stat teal' }, h('div', { class: 'stat__k' }, 'Privacy'), h('div', { class: 'stat__v' }, managed ? 'PROXIED' : 'DIRECT'), h('div', { class: 'stat__note' }, managed ? 'Token held by bridge' : 'Token in browser')),
-        h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Enter transmit · Shift+Enter newline'), h('div', { class: 'stat__note' }, 'Nav: 1–5 below')),
+        h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Enter transmit · Shift+Enter newline'), h('div', { class: 'stat__note' }, 'Nav: 1–6 below')),
       )),
     ),
   )
@@ -1972,7 +2221,7 @@ window.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
   const target = e.target
   if (target instanceof HTMLElement && target.matches('input, textarea')) return
   /** @type {Record<string, string>} */
-  const map = { '1': 'comms', '2': 'sessions', '3': 'systems', '4': 'models', '5': 'about' }
+  const map = { '1': 'comms', '2': 'sessions', '3': 'systems', '4': 'models', '5': 'files', '6': 'about' }
   if (map[e.key]) setView(map[e.key])
 })
 
