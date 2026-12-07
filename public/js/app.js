@@ -310,7 +310,6 @@ function paintConnection(s, detail) {
   /** @type {Record<string, string>} */
   const map = { idle: 'standby', connecting: 'hailing…', open: 'online', reconnecting: `re-acquiring (${detail?.attempt || ''})`, closed: 'offline', error: 'fault' }
   const ft = $('#ft-link'); if (ft) ft.textContent = map[s] || s
-  const rail = $('#rail-status'); if (rail) rail.innerHTML = `<b>Uplink</b>${esc(map[s] || s)}`
   // Uplink audio cues on state transitions (not on every repaint).
   if (s !== lastConn) {
     if (s === 'open') sfxPlay('online')
