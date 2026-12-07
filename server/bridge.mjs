@@ -158,7 +158,68 @@ function authOk(req) {
   }
   return false
 }
-const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console", charset="UTF-8"', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }
+const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console", charset="UTF-8"', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-lcars-gate': 'required' }
+
+// The HTTP Basic prompt is unavailable inside an installed iOS home-screen web
+// app (no browser chrome, no dialog), so a 401 there is a dead end: the page
+// cannot load and the code cannot be re-entered. Every unauthenticated browser
+// navigation is therefore answered with the in-app login page instead, and the
+// page's own form posts the code to /__ui/auth — that path works everywhere.
+/**
+ * @param {http.IncomingMessage} req
+ * @returns {boolean}
+ */
+function wantsHtml(req) {
+  return req.method === 'GET' && String(req.headers.accept || '').includes('text/html')
+}
+
+/**
+ * @param {http.IncomingMessage} req
+ * @returns {Promise<string>}
+ */
+function readBody(req) {
+  return new Promise((resolve) => {
+    let data = ''
+    req.on('data', (chunk) => { data += chunk; if (data.length > 8192) req.destroy() })
+    req.on('end', () => resolve(data))
+    req.on('error', () => resolve(''))
+  })
+}
+
+/**
+ * @param {http.ServerResponse} res
+ */
+function serveLogin(res) {
+  fs.readFile(path.join(PUBLIC_DIR, 'login.html'), (err, html) => {
+    if (err) { res.writeHead(401, UNAUTHORIZED).end('Access code required\n'); return }
+    // `x-lcars-login` tells sw.js to keep this out of the offline shell cache.
+    res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store', 'x-lcars-login': '1' }).end(html)
+  })
+}
+
+/**
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
+async function handleLogin(req, res) {
+  const raw = await readBody(req)
+  let code = ''
+  if (String(req.headers['content-type'] || '').includes('application/json')) {
+    try { code = String(JSON.parse(raw).code || '') } catch { /* malformed body */ }
+  } else {
+    code = new URLSearchParams(raw).get('code') || ''
+  }
+  if (ACCESS_CODE && safeEqual(code, ACCESS_CODE)) {
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'set-cookie': `${COOKIE_NAME}=${COOKIE_VALUE}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`,
+    }).end(JSON.stringify({ ok: true }))
+    return
+  }
+  res.writeHead(401, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+    .end(JSON.stringify({ ok: false, error: 'Invalid access code' }))
+}
 
 /** @type {URL} */
 let backendUrl
@@ -431,7 +492,22 @@ function handleRequest(req, res) {
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
     return
   }
+  // Gate handling that must stay reachable without the code: the login page and
+  // its submit endpoint, plus a session probe the app polls to notice expiry.
+  if (req.url === '/__ui/login') return serveLogin(res)
+  if (req.url === '/__ui/session') {
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      .end(JSON.stringify({ ok: true, gate: Boolean(ACCESS_CODE), authenticated: authOk(req) }))
+    return
+  }
+  if (req.method === 'POST' && req.url === '/__ui/auth') return void handleLogin(req, res)
   if (!authOk(req)) {
+    // Browsers get the in-app login page (they cannot show the Basic prompt in
+    // an installed iOS web app); API/asset/WS clients still get a Basic 401.
+    if (wantsHtml(req)) {
+      res.writeHead(302, { location: '/__ui/login', 'cache-control': 'no-store' }).end()
+      return
+    }
     res.writeHead(401, UNAUTHORIZED).end('Access code required\n')
     return
   }

@@ -48,6 +48,13 @@ async function api(path, opts = {}) {
   if (!managed && cfg.token) headers['X-Hermes-Session-Token'] = cfg.token
   if (opts.body && !headers['content-type']) headers['content-type'] = 'application/json'
   const res = await fetch(restUrl(path), { ...opts, headers })
+  if (res.status === 401 && res.headers.get('x-lcars-gate')) {
+    // The bridge gate rejected us — the cookie expired (or was never set),
+    // which is common in an installed iOS web app where the HTTP Basic prompt
+    // never appears. Send the user to the in-app login page instead of failing.
+    gateRedirect()
+    throw new Error('401 authentication required')
+  }
   if (!res.ok) {
     // Prefer the JSON error body's human message (Hermes returns {detail}/{error}/{message}).
     const errCt = res.headers.get('content-type') || ''
@@ -183,12 +190,36 @@ function commitReasoning() {
 }
 
 // ── gateway client ──────────────────────────────────────────────────────────
+let gateRedirected = false
+/** The gate cookie expired or was never set and the bridge rejected us. An
+ *  installed iOS web app never shows the HTTP Basic prompt, so route the user
+ *  to the in-app login page (once) instead of leaving a dead 401. */
+function gateRedirect() {
+  if (gateRedirected) return
+  gateRedirected = true
+  location.replace('/__ui/login')
+}
+
+/** Ask the bridge whether the gate is still satisfied. Used when the WebSocket
+ *  keeps failing to open: a gated upgrade answers 401, which surfaces to the
+ *  client only as a generic close — the probe tells us it is auth, not a fault. */
+async function probeGate() {
+  if (!managed || gateRedirected) return
+  try {
+    const res = await fetch('/__ui/session', { cache: 'no-store' })
+    if (!res.ok) return
+    const s = await res.json()
+    if (s.gate && !s.authenticated) gateRedirect()
+  } catch { /* backend/offline — leave the reconnect loop to it */ }
+}
+
 const gw = new GatewayClient({
   url: wsUrl(),
   onState: (s, detail) => {
     state.conn = s
     paintConnection(s, detail)
     if (s === 'open') onConnected()
+    else if (s === 'reconnecting' || s === 'error') probeGate()
   },
   onEvent: onGatewayEvent,
   onRequest: onGatewayRequest,
