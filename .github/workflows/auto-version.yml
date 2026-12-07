@@ -86,6 +86,23 @@ jobs:
           echo "Version bumped to $NEWV (level $LEVEL)"
           echo "version=$NEWV" >> "$GITHUB_OUTPUT"
 
+          # The footer's version string is hardcoded in the UI, so keep it in
+          # lockstep with package.json here — otherwise it drifts on every bump.
+          NEWV="$NEWV" node - <<'UI_VERSION_EOF'
+            const fs = require('node:fs')
+            const v = `v${process.env.NEWV}`
+            const targets = [
+              ['public/js/app.js',      /const VER = '[^']*'/,            `const VER = '${v}'`],
+              ['public/index.html',     /(<b id="ft-ver">)[^<]*(<\/b>)/,  `$1${v}$2`],
+            ]
+            for (const [file, re, rep] of targets) {
+              const src = fs.readFileSync(file, 'utf8')
+              if (!re.test(src)) { console.error(`${file}: version pattern not found`); process.exit(1) }
+              fs.writeFileSync(file, src.replace(re, rep))
+              console.log(`${file} → ${v}`)
+            }
+          UI_VERSION_EOF
+
           PREV="$(git describe --tags --abbrev=0 2>/dev/null || true)"
           export PREV
 
@@ -150,7 +167,7 @@ jobs:
           git config user.name  github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git checkout -b "bump/v$NEWV"
-          git add package.json package-lock.json CHANGELOG.md
+          git add package.json package-lock.json CHANGELOG.md public/js/app.js public/index.html
           git commit -m "Bump version to $NEWV"
           git push origin "bump/v$NEWV"
           SHA="$(git rev-parse HEAD)"
