@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- LCARS in-app login modal replaces gate redirect (#38)
+- Probe access gate synchronously after gateway connect on init (#38)
+- Hard refresh button for PWA Service Worker update reload (#38)
+
 ## [1.2.2] - 2026-12-07
 
 ### Fixed
