@@ -77,7 +77,10 @@ html, body {
     'rail main'
     'rail foot';
   height: 100vh;
-  padding: 14px 16px 12px 0;
+  /* Inset the shell inside the iOS safe area (status bar / notch / home
+     indicator) so the header — including the sound controls — stays fully
+     visible and tappable on iPad. env() resolves to 0 on non-notch devices. */
+  padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(0px + env(safe-area-inset-left));
   gap: var(--gap);
   background:
     radial-gradient(1200px 700px at 80% -10%, rgba(255, 153, 0, 0.08), transparent 60%),
