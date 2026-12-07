@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=6'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=7'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -3030,10 +3030,17 @@ if ('serviceWorker' in navigator && !demo && window.isSecureContext) {
 }
 
 /**
- * Hard-refresh: tell the new SW to skip-wait, claim clients, then reload.
- * Falls back to a cache-busting reload if no update is available.
+ * Hard-refresh: revalidate every same-origin asset this page loaded, then reload.
+ * A plain reload only re-fetches index.html (served `no-store`); the JS/CSS URLs
+ * keep their `?v=` query and the bridge serves them `public, max-age=3600`, so
+ * modules would come back from the HTTP cache — the page then still runs the old
+ * code while reporting a fresh load. Re-fetching each loaded resource with
+ * `cache: 'reload'` overwrites those cache entries first, so the reload that
+ * follows reads the code on disk even while the bridge process keeps running.
+ * Falls back to a cache-busting reload if no SW update is available.
  */
-function hardReload() {
+async function hardReload() {
+  await revalidateAssets()
   if (swReg && swReg.installing) {
     // Message the installing SW to skip-wait, then claim + reload.
     swReg.installing.postMessage({ type: 'skip-waiting' })
@@ -3050,6 +3057,28 @@ function hardReload() {
   }
   // No SW update available — just force a fresh load.
   location.replace(location.href + '?refresh=' + Date.now())
+}
+
+/**
+ * Re-fetch every same-origin static resource this document loaded with
+ * `cache: 'reload'` (bypasses the HTTP cache and refreshes the stored entry).
+ * Uses the resource timing buffer as the list — it is exactly what the page
+ * pulled in, modules included. Best effort: a failure must never block the reload.
+ */
+async function revalidateAssets() {
+  try {
+    /** @type {Set<string>} */
+    const urls = new Set()
+    for (const entry of performance.getEntriesByType('resource')) {
+      const u = entry.name
+      if (!u.startsWith(location.origin)) continue
+      const p = new URL(u).pathname
+      if (p.startsWith('/api/') || p.startsWith('/__ui/')) continue
+      if (!/\.(js|mjs|css|webmanifest|png|svg|woff2?)$/i.test(p)) continue
+      urls.add(u)
+    }
+    await Promise.allSettled([...urls].map((u) => fetch(u, { cache: 'reload' }).catch(() => {})))
+  } catch { /* best effort */ }
 }
 
 if (demo) startDemo()
