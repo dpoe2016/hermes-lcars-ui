@@ -1,9 +1,8 @@
 // app.js — HERMES · LCARS Interface
 import { GatewayClient } from './rpc.js'
 import { DEMO } from './demo.js'
-import {
-  sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume,
-} from './sound.js'
+// @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=3'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
