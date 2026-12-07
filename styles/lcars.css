@@ -164,7 +164,7 @@ html, body {
 }
 .head__sep { width: 2px; align-self: stretch; margin: 12px 0; background: #23233a; flex: none; }
 
-.head__readouts { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.head__readouts { display: flex; gap: 22px; align-items: center; flex-wrap: nowrap; min-width: 0; }
 .readout { display: flex; flex-direction: column; gap: 2px; }
 .readout__k { font-size: 9px; letter-spacing: 0.28em; color: var(--text-dim); text-transform: uppercase; }
 .readout__v { font-size: 15px; color: var(--text-bright); letter-spacing: 0.08em; white-space: nowrap; }
@@ -681,10 +681,20 @@ html, body {
 /* Prefer the dynamic viewport unit so iOS browser chrome doesn't cause jumps. */
 .app { height: 100vh; height: 100dvh; }
 
-/* iPad portrait and below: the fixed 74px header can't hold every readout, so
-   drop them instead of letting the flex row clip. */
-@media (max-width: 980px) {
+/* The fixed 74px header can't hold every readout below ~1300px, so drop the
+   ones that don't fit instead of letting the flex row clip. The active model
+   stays visible as the strap chip (Comms) / crew readout (Model). */
+@media (max-width: 1139px) {
   .head__readouts { display: none; }
+}
+/* Mid widths (iPad Pro portrait in Stage Manager, split view): keep the two
+   most useful readouts and drop Stardate + Vessel. */
+@media (min-width: 1140px) and (max-width: 1300px) {
+  .readout--stardate, .readout--vessel { display: none; }
+}
+
+/* Small tablets and below: shrink the elbow + brand to reclaim header width. */
+@media (max-width: 980px) {
   .head__elbow { width: 88px; }
   .brand__name { font-size: 28px; }
   .brand__sub { letter-spacing: 0.3em; }
