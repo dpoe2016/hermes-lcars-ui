@@ -2586,7 +2586,7 @@ if ('serviceWorker' in navigator && !demo && window.isSecureContext) {
 }
 
 if (demo) startDemo()
-else gw.connect()
+else { gw.connect(); probeGate() }
 
 function startDemo() {
   document.body.classList.add('demo')
