@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=4'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=5'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -123,6 +123,7 @@ function errMsg(e) {
   filesSearching: boolean
   filesTruncated: boolean
   filesMatches: FsEntry[]
+  keypad: boolean
 }} */
 const state = {
   view: 'comms',
@@ -159,10 +160,12 @@ const state = {
   filesSearching: false,
   filesTruncated: false,
   filesMatches: [],
+  keypad: false,
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 try { const w = Number(localStorage.getItem('hermes.filesPreviewW')); if (w >= 220 && w <= 760) state.filesPreviewW = w } catch { /* private mode */ }
 try { const fs = localStorage.getItem('hermes.filesScope'); if (fs === 'library' || fs === 'folder') state.filesScope = fs } catch { /* private mode */ }
+try { state.keypad = localStorage.getItem('hermes.keypad') === '1' } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -1340,17 +1343,32 @@ function composer() {
   const devicePicker = /** @type {HTMLInputElement} */(h('input', { id: 'composer-device', type: 'file', multiple: '', style: 'display:none' }))
   devicePicker.addEventListener('change', () => { attachFiles(devicePicker.files); devicePicker.value = '' })
 
+  const keypad = h('div', { class: 'keypad', id: 'composer-keypad' })
+  // Tapping a key must not steal focus from the textarea (else the native
+  // keyboard would reopen) — suppress the default focus shift, act on click.
+  keypad.addEventListener('pointerdown', (e) => e.preventDefault())
+  keypad.addEventListener('click', (e) => {
+    const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('.keypad__key'))
+    if (!b) return
+    sfxPlay('tap')
+    keypadPress(b.dataset.k || '', b.dataset.ch)
+  })
+
   const el = h('div', { class: 'composer' },
-    h('div', { class: 'composer__field' },
-      h('div', { class: 'composer__atts', id: 'composer-atts' }),
-      ta,
-    ),
-    h('div', { class: 'composer__actions' },
-      h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
-      h('button', { class: 'btn btn--ghost', id: 'btn-device', title: 'Attach from this device', onclick: () => devicePicker.click() }, 'Device'),
-      hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
-      h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
-      h('span', { class: 'composer__hint' }, 'Enter ↵'),
+    keypad,
+    h('div', { class: 'composer__bar' },
+      h('div', { class: 'composer__field' },
+        h('div', { class: 'composer__atts', id: 'composer-atts' }),
+        ta,
+      ),
+      h('div', { class: 'composer__actions' },
+        h('button', { class: 'btn btn--ghost', id: 'btn-keypad', type: 'button', title: 'LCARS on-screen keypad — replaces the system keyboard', 'aria-pressed': String(state.keypad), onclick: toggleKeypad }, 'Keypad'),
+        h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
+        h('button', { class: 'btn btn--ghost', id: 'btn-device', title: 'Attach from this device', onclick: () => devicePicker.click() }, 'Device'),
+        hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
+        h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
+        h('span', { class: 'composer__hint' }, 'Enter ↵'),
+      ),
     ),
     devicePicker,
   )
@@ -1363,8 +1381,148 @@ function composer() {
     if (files.length) attachFiles(files)
   })
   queueMicrotask(renderAttachments)
+  queueMicrotask(() => applyKeypad(false))
   return el
 }
+
+// ── LCARS on-screen keypad (tablet input) ───────────────────────────────────
+// A touch keypad drawn entirely from LCARS primitives, for iPads/tablets where
+// the OS keyboard itself cannot be themed. It is toggled on/off (persisted);
+// while on, the composer textarea runs with inputmode="none" so the native
+// keyboard never appears and every keystroke is routed through the LCARS keys.
+/** @typedef {{ k?: string, t?: string, w?: number } | string} KeySpec */
+/** @type {Record<string, KeySpec[][]>} */
+const KEYPAD_ROWS = {
+  abc: [
+    ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+    ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+    [{ k: 'shift', t: '⇧', w: 1.6 }, 'z', 'x', 'c', 'v', 'b', 'n', 'm', { k: 'back', t: '⌫', w: 1.6 }],
+    [{ k: 'num', t: '?123', w: 2 }, ',', { k: 'space', w: 5 }, '.', { k: 'enter', t: '↵', w: 2 }],
+  ],
+  num: [
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['-', '/', ':', ';', '(', ')', '$', '&', '@', '"'],
+    ['#', '%', '+', '=', '*', '!', '?', "'", { k: 'back', t: '⌫', w: 1.6 }],
+    [{ k: 'abc', t: 'ABC', w: 2 }, ',', { k: 'space', w: 5 }, '.', { k: 'enter', t: '↵', w: 2 }],
+  ],
+}
+let keypadLayer = 'abc'
+let keypadShift = false
+
+/**
+ * @param {number} [w]
+ * @returns {string}
+ */
+const keypadWidthClass = (w) => (w === 1.6 ? ' keypad__key--w16' : w === 2 ? ' keypad__key--w2' : w === 5 ? ' keypad__key--w5' : '')
+
+/** Rebuild the keypad keys for the current layer / shift state. */
+function renderKeypad() {
+  const pad = $('#composer-keypad')
+  if (!pad) return
+  pad.innerHTML = ''
+  for (const row of KEYPAD_ROWS[keypadLayer] || []) {
+    const r = h('div', { class: 'keypad__row' })
+    for (const spec of row) {
+      const s = typeof spec === 'string' ? { t: spec } : spec
+      const label = s.k === 'space' ? 'SPACE' : (keypadShift && s.t && /^[a-z]$/.test(s.t) ? s.t.toUpperCase() : (s.t ?? ''))
+      const on = (s.k === 'shift' && keypadShift) || (s.k === keypadLayer)
+      const cls = 'keypad__key'
+        + (s.k ? ' keypad__key--fn' : '')
+        + (s.k === 'shift' || s.k === 'back' || s.k === 'enter' ? ' keypad__key--accent' : '')
+        + (s.k === 'space' ? ' keypad__key--space' : '')
+        + keypadWidthClass(s.w)
+        + (on ? ' on' : '')
+      r.append(h('button', {
+        class: cls, type: 'button',
+        'data-ch': typeof spec === 'string' ? spec : undefined,
+        'data-k': s.k || undefined,
+        title: s.k === 'space' ? 'Space' : label,
+        'aria-label': s.k === 'space' ? 'Space' : label,
+      }, label))
+    }
+    pad.append(r)
+  }
+}
+
+/**
+ * Insert text at the caret of the composer textarea, then keep focus so the
+ * caret stays usable. Firing an `input` event keeps autoGrow + draft saving.
+ * @param {string} text
+ */
+function keypadInsert(text) {
+  const ta = /** @type {HTMLTextAreaElement | null} */ ($('#composer-input'))
+  if (!ta) return
+  const s = ta.selectionStart ?? ta.value.length
+  const e = ta.selectionEnd ?? s
+  ta.value = ta.value.slice(0, s) + text + ta.value.slice(e)
+  const pos = s + text.length
+  ta.selectionStart = ta.selectionEnd = pos
+  ta.dispatchEvent(new Event('input', { bubbles: true }))
+  ta.focus()
+}
+
+function keypadBackspace() {
+  const ta = /** @type {HTMLTextAreaElement | null} */ ($('#composer-input'))
+  if (!ta) return
+  let s = ta.selectionStart ?? 0
+  const e = ta.selectionEnd ?? 0
+  if (s === e) { if (s === 0) return; s -= 1 }
+  ta.value = ta.value.slice(0, s) + ta.value.slice(e)
+  ta.selectionStart = ta.selectionEnd = s
+  ta.dispatchEvent(new Event('input', { bubbles: true }))
+  ta.focus()
+}
+
+/**
+ * @param {string} k   function-key id (shift / num / abc / back / space / enter)
+ * @param {string} [ch] the literal character for a plain key
+ */
+function keypadPress(k, ch) {
+  if (k === 'shift') { keypadShift = !keypadShift; renderKeypad(); return }
+  if (k === 'num' || k === 'abc') { keypadLayer = k; renderKeypad(); return }
+  if (k === 'back') { keypadBackspace(); return }
+  if (k === 'space') { keypadInsert(' '); return }
+  if (k === 'enter') { keypadInsert('\n'); return }
+  if (typeof ch === 'string') {
+    let text = ch
+    if (keypadShift && /^[a-z]$/.test(text)) { text = text.toUpperCase(); keypadShift = false; renderKeypad() }
+    keypadInsert(text)
+  }
+}
+
+/**
+ * Reflect state.keypad onto the DOM: the docked keypad, the textarea's
+ * inputmode (native keyboard off) and the toggle button.
+ * @param {boolean} [focus] focus the textarea (only for a user-initiated toggle)
+ */
+function applyKeypad(focus = false) {
+  const ta = /** @type {HTMLTextAreaElement | null} */ ($('#composer-input'))
+  const pad = $('#composer-keypad')
+  if (pad) pad.classList.toggle('on', state.keypad)
+  if (ta) ta.setAttribute('inputmode', state.keypad ? 'none' : 'text')
+  const btn = $('#btn-keypad')
+  if (btn) {
+    btn.classList.toggle('on', state.keypad)
+    btn.setAttribute('aria-pressed', String(state.keypad))
+    btn.textContent = state.keypad ? 'Keypad · On' : 'Keypad'
+  }
+  if (state.keypad) {
+    keypadLayer = 'abc'
+    keypadShift = false
+    renderKeypad()
+    if (focus && ta) ta.focus()
+  }
+}
+
+/** @param {boolean} on */
+function setKeypad(on) {
+  state.keypad = Boolean(on)
+  try { localStorage.setItem('hermes.keypad', state.keypad ? '1' : '0') } catch { /* private mode */ }
+  applyKeypad(true)
+  sfxPlay('switch')
+}
+
+function toggleKeypad() { setKeypad(!state.keypad) }
 
 // ── attachments ─────────────────────────────────────────────────────────────
 // Pull files out of a clipboard/drop DataTransfer. Screenshots copied from the OS
