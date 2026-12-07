@@ -2561,6 +2561,15 @@ document.addEventListener('click', (e) => {
 
 document.querySelectorAll('.nav[data-view]').forEach((n) => n.addEventListener('click', () => setView((/** @type {HTMLElement} */(n)).dataset.view || 'comms')))
 $('#btn-connect')?.addEventListener('click', openConnect)
+$('#btn-refresh')?.addEventListener('click', () => {
+  if (swUpdateReady) {
+    toast('New version — refreshing…', 'info')
+    hardReload()
+  } else {
+    toast('No update pending — forced reload', 'info')
+    hardReload()
+  }
+})
 document.querySelector('.brand')?.addEventListener('click', openProfiles)
 window.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
   if (e.key === 'Escape') {
@@ -2579,10 +2588,64 @@ if (!cfg.gateway && !managed && !demo) openConnect()
 const initialView = new URLSearchParams(location.search).get('view')
 if (initialView) setView(initialView)
 
-// Register the app-shell service worker so the UI is installable (Home Screen /
-// PWA). Skipped in demo mode and over insecure origins (no SW on plain HTTP LAN).
+// ── Service Worker update tracking (PWA hard-refresh) ──────────────────
+/** @type {ServiceWorkerRegistration | null} */
+let swReg = null
+let swUpdateReady = false
+
 if ('serviceWorker' in navigator && !demo && window.isSecureContext) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}))
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      swReg = reg
+      // Listen for new versions arriving while this tab is open.
+      reg.addEventListener('updatefound', () => {
+        const installing = reg.installing
+        if (!installing) return
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            // New SW is ready behind the old one — mark for refresh button.
+            swUpdateReady = true
+            paintConnection(state.conn)
+          }
+        })
+      })
+      // If an SW from a previous visit is already controlling, check if
+      // the registered script differs (stale SW scenario).
+      if (reg.active && reg.installing === null) {
+        // No 'updatefound' fires for already-active SWs — compare script URL.
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          regs.forEach((/** @type {any} */ r) => {
+            if (r.scriptURL !== 'http://localhost/sw.js' &&
+                r.scriptURL !== location.origin + '/sw.js') return
+            // Already controlled, no install event — nothing to do.
+          })
+        }).catch(() => {})
+      }
+    }).catch(() => {})
+  })
+}
+
+/**
+ * Hard-refresh: tell the new SW to skip-wait, claim clients, then reload.
+ * Falls back to a cache-busting reload if no update is available.
+ */
+function hardReload() {
+  if (swReg && swReg.installing) {
+    // Message the installing SW to skip-wait, then claim + reload.
+    swReg.installing.postMessage({ type: 'skip-waiting' })
+    const reg = swReg
+    swReg.installing.addEventListener('statechange', function onReady() {
+      if (reg.installing?.state === 'activated') {
+        reg.installing.removeEventListener('statechange', onReady)
+        reg.update()
+        // Force reload with cache-bust to avoid serving from any intermediate cache.
+        location.replace(location.href + '?refresh=' + Date.now())
+      }
+    })
+    return
+  }
+  // No SW update available — just force a fresh load.
+  location.replace(location.href + '?refresh=' + Date.now())
 }
 
 if (demo) startDemo()
