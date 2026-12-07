@@ -192,12 +192,71 @@ function commitReasoning() {
 // ── gateway client ──────────────────────────────────────────────────────────
 let gateRedirected = false
 /** The gate cookie expired or was never set and the bridge rejected us. An
- *  installed iOS web app never shows the HTTP Basic prompt, so route the user
- *  to the in-app login page (once) instead of leaving a dead 401. */
+ *  installed iOS web app never shows the HTTP Basic prompt, so show an
+ *  in-app login modal (once) instead of leaving a dead 401. */
 function gateRedirect() {
   if (gateRedirected) return
   gateRedirected = true
-  location.replace('/__ui/login')
+  showLoginModal()
+}
+
+/** Show an LCARS-styled in-app login modal. POSTs the code to /__ui/auth,
+ *  clears the gate flag, and reinitializes the app on success. */
+function showLoginModal() {
+  /** @type {HTMLElement} */
+  const errNode = h('p', { class: 'field__err', style: { display: 'none' } })
+  /** @type {HTMLInputElement} */
+  const input = /** @type {HTMLInputElement} */(h('input', {
+    type: 'password',
+    class: 'field__input',
+    placeholder: 'Access code',
+    autofocus: true,
+  }))
+  /** @type {HTMLButtonElement} */
+  const authBtn = /** @type {HTMLButtonElement} */(h('button', {
+    class: 'btn',
+    textContent: 'Authenticate',
+    onclick() {
+      const code = input.value
+      if (!code) { input.focus(); return }
+      authBtn.disabled = true
+      authBtn.textContent = 'Authenticating…'
+      errNode.style.display = 'none'
+      fetch('/__ui/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ code }),
+      })
+        .then(async (res) => {
+          const data = await res.json()
+          if (!data.ok) { errNode.textContent = data.error || 'Authentication failed'; errNode.style.display = '' }
+          else { errNode.style.display = 'none' /* success */ }
+          return res
+        })
+        .then((res) => {
+          if (res.ok) {
+            gateRedirected = false
+            gw.disconnect()
+            deepLinked = false
+            hadConnection = false
+            gw.connect()
+          }
+        })
+        .catch(() => { errNode.textContent = 'Network error'; errNode.style.display = '' })
+        .finally(() => {
+          authBtn.disabled = false
+          authBtn.textContent = 'Authenticate'
+        })
+    },
+  }))
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') authBtn.click() })
+  requestModal('Gate Required', [
+    h('p', {}, 'Authentication is required to access this console.'),
+    h('label', {}, 'Access Code'),
+    input,
+    errNode,
+  ], [ authBtn ])
 }
 
 /** Ask the bridge whether the gate is still satisfied. Used when the WebSocket
