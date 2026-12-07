@@ -1,8 +1,8 @@
 // app.js — HERMES · LCARS Interface
 import { GatewayClient } from './rpc.js'
-import { DEMO } from './demo.js'
+import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=3'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=4'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -118,6 +118,11 @@ function errMsg(e) {
   filesRoot: string | null
   filesView: 'list' | 'icons'
   filesPreviewW: number
+  filesQuery: string
+  filesScope: 'folder' | 'library'
+  filesSearching: boolean
+  filesTruncated: boolean
+  filesMatches: FsEntry[]
 }} */
 const state = {
   view: 'comms',
@@ -149,9 +154,15 @@ const state = {
   filesRoot: null,
   filesView: 'list',
   filesPreviewW: 360,
+  filesQuery: '',
+  filesScope: 'folder',
+  filesSearching: false,
+  filesTruncated: false,
+  filesMatches: [],
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 try { const w = Number(localStorage.getItem('hermes.filesPreviewW')); if (w >= 220 && w <= 760) state.filesPreviewW = w } catch { /* private mode */ }
+try { const fs = localStorage.getItem('hermes.filesScope'); if (fs === 'library' || fs === 'folder') state.filesScope = fs } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -2034,6 +2045,24 @@ function renderFiles(main) {
             h('button', { class: `seg__btn seg__btn--icons${state.filesView === 'icons' ? ' on' : ''}`, id: 'files-view-icons', title: 'Icon view', onclick: () => setFilesView('icons') }, 'Icons'),
           ),
         ),
+        h('div', { class: 'panel__bar panel__bar--search' },
+          h('span', { class: 'filesearch' },
+            h('span', { class: 'filesearch__icon', html: SVG_SEARCH }),
+            h('input', {
+              class: 'filesearch__input', id: 'files-search', type: 'text', spellcheck: 'false',
+              placeholder: 'Search the library…', value: state.filesQuery,
+              oninput: (/** @type {Event} */ e) => setFilesQuery(/** @type {HTMLInputElement} */(e.target).value),
+              onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') { setFilesQuery(''); refreshFilesSearchChrome() } },
+            }),
+            h('button', { class: 'filesearch__clear', id: 'files-search-clear', title: 'Clear search', hidden: !state.filesQuery, onclick: () => { setFilesQuery(''); refreshFilesSearchChrome(); /** @type {HTMLInputElement | null} */($('#files-search'))?.focus() } }, '×'),
+          ),
+          h('span', { class: 'seg' },
+            h('button', { class: `seg__btn${state.filesScope === 'folder' ? ' on' : ''}`, id: 'files-scope-folder', title: 'Filter the current folder', onclick: () => setFilesScope('folder') }, 'Folder'),
+            h('button', { class: `seg__btn seg__btn--icons${state.filesScope === 'library' ? ' on' : ''}`, id: 'files-scope-library', title: 'Search the whole library', onclick: () => setFilesScope('library') }, 'Library'),
+          ),
+          h('span', { class: 'panel__spacer' }),
+          h('span', { class: 'panel__label', id: 'files-search-status' }, ''),
+        ),
         h('div', { class: 'panel__body' }, h('div', { class: 'filelist', id: 'file-list' }, 'loading…')),
       ),
       h('div', { class: 'splitter', id: 'files-split', title: 'Drag to resize', onpointerdown: startSplitDrag }),
@@ -2046,6 +2075,7 @@ function renderFiles(main) {
   renderFileList()
   paintBreadcrumbs()
   paintFilePreview()
+  refreshFilesSearchChrome()
   if (!state.filesLoaded) loadFiles('')
 }
 
@@ -2080,20 +2110,196 @@ function startSplitDrag(e) {
  * @param {string} path
  */
 async function loadFiles(path) {
-  if (demo) { renderFileList(); return }
   try {
-    const url = path ? `/api/files?path=${encodeURIComponent(path)}` : '/api/files'
-    const res = await api(url)
-    state.filesPath = res && res.path ? String(res.path) : ''
+    const res = await listDir(path)
+    const next = res && res.path ? String(res.path) : ''
+    const changed = next !== state.filesPath
+    state.filesPath = next
     state.filesParent = res && res.parent ? String(res.parent) : null
     state.filesRoot = res && (res.locked_root || res.root) ? String(res.locked_root || res.root) : null
     state.filesEntries = res && Array.isArray(res.entries) ? res.entries : []
     state.filesLoaded = true
+    if (changed) { state.filesQuery = ''; state.filesScope = 'folder' }
     const up = /** @type {HTMLButtonElement | null} */($('#files-up')); if (up) up.disabled = !state.filesParent
     const label = document.querySelector('.strap__crumb'); if (label && state.view === 'files') label.textContent = state.filesPath ? (state.filesPath.split('/').filter(Boolean).pop() || '/') : 'Library'
     paintBreadcrumbs()
-    renderFileList()
+    refreshFilesSearchChrome()
+    applyFilesSearch()
   } catch (e) { toast(`Files: ${errMsg(e)}`, 'err') }
+}
+
+// ── Files: search ───────────────────────────────────────────────────────────
+// The managed-files API lists one directory at a time (no server-side search),
+// so "Library" scope walks the tree breadth-first over `GET /api/files?path=`
+// and filters locally. Bounds keep a deep or huge tree from hanging the tab.
+const SEARCH_MAX_DIRS = 2000
+const SEARCH_MAX_RESULTS = 300
+const SEARCH_CONCURRENCY = 12
+const SEARCH_TIME_BUDGET_MS = 10000
+const SEARCH_DEBOUNCE = 220
+/** @type {ReturnType<typeof setTimeout> | 0} */
+let filesSearchTimer = 0
+let filesSearchToken = 0
+// Display root of the last library search, so result rows can show a path
+// relative to it (the API's `root`/`locked_root` may not be pinned), plus how
+// many folders it managed to walk (for the truncation notice).
+let filesSearchBase = ''
+let filesSearchDirs = 0
+
+/**
+ * List one managed directory (real backend, or synthetic tree in demo mode).
+ * @param {string} path
+ * @returns {Promise<any>}
+ */
+async function listDir(path) {
+  if (demo) return demoList(path)
+  return api(path ? `/api/files?path=${encodeURIComponent(path)}` : '/api/files')
+}
+
+/**
+ * Build a `GET /api/files`-shaped response from the synthetic demo tree.
+ * @param {string} path
+ * @returns {{ path: string, parent: string | null, root: string, locked_root: string, entries: FsEntry[] }}
+ */
+function demoList(path) {
+  const key = (path || DEMO_FILES_ROOT).replace(/\/+$/, '') || DEMO_FILES_ROOT
+  const raw = DEMO_FILES[key] || []
+  const entries = raw.map((f) => /** @type {FsEntry} */({
+    name: f.name,
+    path: `${key}/${f.name}`,
+    is_directory: Boolean(f.is_directory),
+    size: f.size || 0,
+    mtime: 1796556900,
+    mime_type: f.mime_type || (f.is_directory ? '' : 'application/octet-stream'),
+  }))
+  entries.sort((a, b) => (Number(b.is_directory) - Number(a.is_directory)) || a.name.localeCompare(b.name))
+  const parts = key.split('/').filter(Boolean)
+  return {
+    path: key,
+    parent: parts.length > 1 ? parts.slice(0, -1).join('/') : null,
+    root: DEMO_FILES_ROOT,
+    locked_root: DEMO_FILES_ROOT,
+    entries,
+  }
+}
+
+/** @param {string} name @param {string} q @returns {boolean} */
+function nameMatches(name, q) { return (name || '').toLowerCase().includes(q) }
+
+/**
+ * Folder path of a file relative to the library root ('' at the root).
+ * @param {string} p @param {string | null} root @returns {string}
+ */
+function relDir(p, root) {
+  const normRoot = (root || '').replace(/\/+$/, '')
+  let rel = p || ''
+  if (normRoot && rel.startsWith(normRoot)) rel = rel.slice(normRoot.length)
+  const parts = rel.split('/').filter(Boolean)
+  parts.pop()
+  return parts.join('/')
+}
+
+/** @param {string} v */
+function setFilesQuery(v) {
+  state.filesQuery = v
+  applyFilesSearch()
+  refreshFilesSearchChrome()
+}
+
+/** @param {'folder' | 'library'} scope */
+function setFilesScope(scope) {
+  state.filesScope = scope === 'library' ? 'library' : 'folder'
+  try { localStorage.setItem('hermes.filesScope', state.filesScope) } catch { /* private mode */ }
+  applyFilesSearch()
+  refreshFilesSearchChrome()
+}
+
+/** Decide whether to run the deep search or just re-filter the loaded folder. */
+function applyFilesSearch() {
+  if (filesSearchTimer) { clearTimeout(filesSearchTimer); filesSearchTimer = 0 }
+  if (state.filesScope === 'library' && state.filesQuery.trim()) {
+    state.filesSearching = true
+    filesSearchTimer = setTimeout(runLibrarySearch, SEARCH_DEBOUNCE)
+  } else {
+    filesSearchToken++
+    state.filesSearching = false
+    state.filesTruncated = false
+    state.filesMatches = []
+  }
+  paintSearchStatus()
+  renderFileList()
+}
+
+/** Sync the search box, clear button, scope pills and status label with state. */
+function refreshFilesSearchChrome() {
+  const input = /** @type {HTMLInputElement | null} */($('#files-search'))
+  if (input && input.value !== state.filesQuery) input.value = state.filesQuery
+  const clear = $('#files-search-clear'); if (clear) clear.hidden = !state.filesQuery
+  const f = $('#files-scope-folder'); if (f) f.classList.toggle('on', state.filesScope === 'folder')
+  const l = $('#files-scope-library'); if (l) l.classList.toggle('on', state.filesScope === 'library')
+  paintSearchStatus()
+}
+
+function paintSearchStatus() {
+  const el = $('#files-search-status')
+  if (!el) return
+  const q = state.filesQuery.trim()
+  if (state.filesScope !== 'library' || !q) { el.textContent = ''; return }
+  if (state.filesSearching) { el.textContent = `scanning · ${state.filesMatches.length}`; return }
+  const n = state.filesMatches.length
+  el.textContent = `${n} match${n === 1 ? '' : 'es'}`
+}
+
+/** Breadth-first walk of the library, filtering names locally. Aborts on a new query. */
+async function runLibrarySearch() {
+  const q = state.filesQuery.trim().toLowerCase()
+  if (!q) return
+  const token = ++filesSearchToken
+  state.filesSearching = true
+  state.filesTruncated = false
+  state.filesMatches = []
+  paintSearchStatus()
+  renderFileList()
+  const root = state.filesRoot || ''
+  filesSearchBase = root
+  filesSearchDirs = 0
+  const startedAt = Date.now()
+  let frontier = [root]
+  const seen = new Set()
+  let dirs = 0
+  let rendered = 0
+  while (frontier.length && state.filesMatches.length < SEARCH_MAX_RESULTS && dirs < SEARCH_MAX_DIRS && (Date.now() - startedAt) < SEARCH_TIME_BUDGET_MS) {
+    if (token !== filesSearchToken) return
+    const batch = frontier.splice(0, SEARCH_CONCURRENCY)
+    const listings = await Promise.all(batch.map(async (dir) => {
+      if (dir == null || seen.has(dir)) return null
+      seen.add(dir)
+      try { return await listDir(dir) } catch { return null }
+    }))
+    if (token !== filesSearchToken) return
+    const next = []
+    for (const data of listings) {
+      if (!data) continue
+      dirs++
+      if (!filesSearchBase && data.path) filesSearchBase = String(data.path)
+      for (const e of /** @type {FsEntry[]} */((data && data.entries) || [])) {
+        if (e.is_directory) next.push(e.path)
+        if (nameMatches(e.name, q)) state.filesMatches.push(e)
+      }
+    }
+    frontier = frontier.concat(next)
+    // Repaint only when the result count grew — one render per new match, so a
+    // wide tree does not thrash the DOM once per directory walked.
+    if (state.filesMatches.length !== rendered) { rendered = state.filesMatches.length; renderFileList() }
+    paintSearchStatus()
+  }
+  if (token !== filesSearchToken) return
+  state.filesSearching = false
+  filesSearchDirs = dirs
+  state.filesTruncated = dirs >= SEARCH_MAX_DIRS || state.filesMatches.length >= SEARCH_MAX_RESULTS || (Date.now() - startedAt) >= SEARCH_TIME_BUDGET_MS
+  state.filesMatches.sort((a, b) => (Number(b.is_directory) - Number(a.is_directory)) || a.path.localeCompare(b.path))
+  paintSearchStatus()
+  renderFileList()
 }
 
 // Breadcrumb segments: from the locked root when the server pins one, else from "/".
@@ -2152,26 +2358,47 @@ function renderFileList() {
   const list = $('#file-list')
   if (!list) return
   list.textContent = ''
-  if (demo) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(demo mode — file library unavailable)')); return }
-  if (!state.filesEntries.length) { list.className = 'filelist'; list.append(h('div', { class: 'syslog__empty' }, '(empty directory)')); return }
+  const q = state.filesQuery.trim().toLowerCase()
+  const deep = state.filesScope === 'library' && Boolean(q)
+  if (deep) {
+    list.className = 'filelist'
+    if (!state.filesMatches.length) {
+      list.append(h('div', { class: 'syslog__empty' }, state.filesSearching ? 'Searching the library…' : `No matches for “${state.filesQuery.trim()}”${state.filesTruncated ? ' in the folders searched' : ''}`))
+      return
+    }
+    const root = state.filesRoot || ''
+    for (const e of state.filesMatches) list.append(fileRow(e, relDir(e.path, filesSearchBase || root)))
+    if (!state.filesSearching && state.filesTruncated) {
+      list.append(h('div', { class: 'syslog__empty' }, `Stopped after ${filesSearchDirs} folders — some results may be missing.`))
+    }
+    return
+  }
+  const entries = q ? state.filesEntries.filter((e) => nameMatches(e.name, q)) : state.filesEntries
+  if (!entries.length) {
+    list.className = 'filelist'
+    list.append(h('div', { class: 'syslog__empty' }, q ? `No matches for “${state.filesQuery.trim()}”` : '(empty directory)'))
+    return
+  }
   if (state.filesView === 'icons') {
     list.className = 'filegrid'
-    for (const e of state.filesEntries) list.append(fileCell(e))
+    for (const e of entries) list.append(fileCell(e))
   } else {
     list.className = 'filelist'
-    for (const e of state.filesEntries) list.append(fileRow(e))
+    for (const e of entries) list.append(fileRow(e))
   }
 }
 
 /**
  * @param {FsEntry} e
+ * @param {string} [dirLabel] Folder of the file, shown in library-search results.
  * @returns {HTMLElement}
  */
-function fileRow(e) {
+function fileRow(e, dirLabel = '') {
   const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
   const sel = state.filePreview && state.filePreview.path === e.path
   return h('button', { class: `filerow filerow--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
     h('span', { class: 'filerow__name' }, (e.is_directory ? '▸ ' : '') + e.name),
+    dirLabel ? h('span', { class: 'filerow__dir', title: dirLabel }, dirLabel) : null,
     h('span', { class: 'filerow__size' }, e.is_directory ? 'dir' : humanSize(e.size || 0)),
     h('span', { class: 'filerow__time' }, e.mtime ? relTime(e.mtime) : ''),
   )
@@ -2181,6 +2408,7 @@ const SVG_DIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const SVG_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 18l5-5 3 3 3-3 4 4"/></svg>'
 const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>'
 const SVG_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+const SVG_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>'
 
 /**
  * @param {FsEntry} e
@@ -2210,7 +2438,7 @@ function fileCell(e) {
  */
 async function loadFilePreview(e) {
   try {
-    const res = await api(`/api/files/read?path=${encodeURIComponent(e.path)}`)
+    const res = demo ? demoRead(e) : await api(`/api/files/read?path=${encodeURIComponent(e.path)}`)
     state.filePreview = {
       name: res.name || e.name, path: res.path || e.path,
       mime: res.mime_type || e.mime_type || '', size: res.size || 0, dataUrl: res.data_url || '',
@@ -2218,6 +2446,24 @@ async function loadFilePreview(e) {
     renderFileList()
     paintFilePreview()
   } catch (e2) { toast(`Read failed: ${errMsg(e2)}`, 'err') }
+}
+
+/**
+ * Synthetic `GET /api/files/read` response for demo mode.
+ * @param {FsEntry} e
+ * @returns {{ name: string, path: string, mime_type: string, size: number, data_url: string }}
+ */
+function demoRead(e) {
+  const mime = e.mime_type || 'application/octet-stream'
+  let dataUrl = ''
+  if (mime === 'image/png') dataUrl = DEMO_PNG
+  else {
+    const bytes = new TextEncoder().encode(DEMO_FILE_TEXT[e.path] || `(demo file) ${e.name}\n`)
+    let bin = ''
+    for (const b of bytes) bin += String.fromCharCode(b)
+    dataUrl = 'data:text/plain;base64,' + btoa(bin)
+  }
+  return { name: e.name, path: e.path, mime_type: mime, size: e.size || 0, data_url: dataUrl }
 }
 
 function paintFilePreview() {
