@@ -814,6 +814,32 @@ html, body {
 .filerow.sel { background: rgba(255, 204, 102, 0.12); border-left-color: var(--gold); }
 .filerow__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filerow__size, .filerow__time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
+.filerow__dir {
+  flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 10px; color: var(--lavender); opacity: 0.85;
+}
+
+/* Library search — LCARS search pill + Folder/Library scope toggle */
+.panel__bar--search { padding: 6px 14px 6px 10px; background: #0b0b16; }
+.filesearch {
+  display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+  background: #06060f; border: 2px solid #2a2a40; border-left: 4px solid var(--ice);
+  border-radius: 3px 14px 14px 3px; padding: 3px 10px;
+  transition: border-color 0.12s;
+}
+.filesearch:focus-within { border-color: var(--orange); border-left-color: var(--orange); }
+.filesearch__icon { flex: none; width: 16px; height: 16px; color: var(--ice); }
+.filesearch__icon svg { width: 100%; height: 100%; display: block; }
+.filesearch__input {
+  flex: 1 1 auto; min-width: 0; appearance: none; background: transparent; border: none; outline: none;
+  color: var(--text-bright); font-family: var(--font-mono); font-size: 12px; padding: 4px 0;
+}
+.filesearch__input::placeholder { color: var(--text-dim); letter-spacing: 0.06em; }
+.filesearch__clear {
+  flex: none; appearance: none; border: none; cursor: pointer; width: 18px; height: 18px; line-height: 16px;
+  text-align: center; padding: 0; border-radius: 50%; background: #2a2a44; color: var(--text-dim); font-size: 13px;
+}
+.filesearch__clear:hover { background: var(--red); color: #fff; }
 
 .filepreview { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .filepreview__head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

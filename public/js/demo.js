@@ -60,3 +60,53 @@ export const DEMO = {
     api_calls: 34,
   },
 }
+
+// Synthetic managed-file library so the Files view and its search work offline
+// (?demo=1). Keys are full directory paths; the root is the whole tree's base.
+export const DEMO_FILES_ROOT = 'library'
+
+/** @type {Record<string, { name: string, is_directory?: boolean, size?: number, mime_type?: string }[]>} */
+export const DEMO_FILES = {
+  library: [
+    { name: 'reports', is_directory: true },
+    { name: 'logs', is_directory: true },
+    { name: 'images', is_directory: true },
+    { name: 'readme.md', size: 1420, mime_type: 'text/markdown' },
+    { name: 'crew-manifest.csv', size: 860, mime_type: 'text/csv' },
+  ],
+  'library/reports': [
+    { name: 'archive', is_directory: true },
+    { name: 'status-report.md', size: 5120, mime_type: 'text/markdown' },
+    { name: 'warp-diagnostics.json', size: 2210, mime_type: 'application/json' },
+  ],
+  'library/reports/archive': [
+    { name: 'stardate-41153-status.md', size: 4096, mime_type: 'text/markdown' },
+    { name: 'stardate-41002-status.md', size: 3980, mime_type: 'text/markdown' },
+  ],
+  'library/logs': [
+    { name: 'stardate-41153.log', size: 12800, mime_type: 'text/plain' },
+    { name: 'gateway-boot.log', size: 6400, mime_type: 'text/plain' },
+  ],
+  'library/images': [
+    { name: 'nebula.png', size: 204800, mime_type: 'image/png' },
+  ],
+}
+
+// A 1×1 PNG so the image preview renders offline instead of a broken tile.
+export const DEMO_PNG =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+/** @type {Record<string, string>} */
+export const DEMO_FILE_TEXT = {
+  'library/readme.md':
+    '# Library\n\nManaged files for the operator console.\n\n- `reports/` — status reports and archive\n- `logs/` — gateway logs\n- `images/` — star charts and sensor captures\n\nDemonstration data — no backend is contacted.',
+  'library/crew-manifest.csv': 'name,post,shift\nDirk,Operator,alpha\nDetlef,First Officer,alpha\nNils,Cadet,gamma\n',
+  'library/reports/status-report.md':
+    '## Status report\n\nAll systems nominal. Warp core at 92% efficiency.\n\n**Action:** schedule a diagnostics run before the next departure.',
+  'library/reports/warp-diagnostics.json':
+    '{\n  "core": "online",\n  "efficiency": 0.92,\n  "nacelles": ["port: ok", "starboard: ok"]\n}\n',
+  'library/reports/archive/stardate-41153-status.md': '### Stardate 41153\n\nArchive copy of the weekly report.\n',
+  'library/reports/archive/stardate-41002-status.md': '### Stardate 41002\n\nArchive copy of the weekly report.\n',
+  'library/logs/stardate-41153.log': '10:15:00 INFO gateway ready\n10:15:01 INFO protocol online\n10:15:07 WARN nacelle fluctuation detected\n',
+  'library/logs/gateway-boot.log': '09:58:12 INFO boot\n09:58:13 INFO listening on 0.0.0.0\n',
+}

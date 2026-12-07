@@ -63,7 +63,10 @@ bundles the running code.
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
   directories (LCARS breadcrumbs), preview text, **rendered markdown**, and images
   (`/api/files/read`), download, and switch between a **list** and an **icon grid** view.
-  The preview pane is resizable (drag the LCARS splitter).
+  The preview pane is resizable (drag the LCARS splitter). A **search** bar filters the
+  current folder live, or — with the **Library** scope — walks the whole tree
+  recursively (breadth-first over `/api/files`, bounded, with results labelled by folder
+  and an honest truncation notice).
 - **Attachments** — two LCARS controls in the Composer: **Library** opens an LCARS
   picker over the managed library (`/api/files`); **Device** opens the OS photo/file
   picker for local files (unavoidable for e.g. iPad photos; desktop also supports
