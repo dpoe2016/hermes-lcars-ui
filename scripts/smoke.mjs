@@ -5,7 +5,10 @@
  * access-code-gated bridge exercises the in-app login flow (the iOS home-screen
  * web app cannot show the HTTP Basic prompt, so that flow must work on its own).
  */
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
+import https from 'node:https'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -43,7 +46,46 @@ async function waitUp(/** @type {string} */ base) {
 /** @param {string} base @param {string} pathname @param {{headers?: Record<string,string>, redirect?: 'follow'|'manual'}} [opts] */
 async function get(base, pathname, opts = {}) {
   const res = await fetch(base + pathname, { headers: opts.headers, redirect: opts.redirect })
-  return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', body: await res.text() }
+  return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', headers: res.headers, body: await res.text() }
+}
+
+/** @type {string[]} */
+const tmpDirs = []
+
+/** Spawn a bridge that terminates TLS itself, with a throwaway self-signed cert in
+ *  a temp dir — never the repo's `.certs/`, which the live instance may be using. */
+function startTlsBridge() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-smoke-tls-'))
+  const cert = path.join(dir, 'cert.pem')
+  const key = path.join(dir, 'key.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-keyout', key, '-out', cert, '-days', '1', '-nodes', '-subj', '/CN=localhost'], { stdio: 'ignore' })
+  const port = 5819 + Math.floor(Math.random() * 1500)
+  const base = `https://127.0.0.1:${port}`
+  const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), '--port', String(port), '--backend', 'http://127.0.0.1:9', '--tls-cert', cert, '--tls-key', key], { cwd: root, stdio: 'ignore', env: cleanEnv })
+  children.push(child)
+  tmpDirs.push(dir)
+  return { child, base }
+}
+
+/** TLS GET that accepts the smoke bridge's self-signed certificate. @param {string} base @param {string} pathname */
+function getTls(base, pathname) {
+  return new Promise((/** @type {(v: any) => void} */ resolve, /** @type {(e: Error) => void} */ reject) => {
+    https.get(base + pathname, { rejectUnauthorized: false }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => { body += c })
+      res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+/** @param {string} base */
+async function waitUpTls(base) {
+  for (let i = 0; i < 40; i++) {
+    try { const r = await getTls(base, '/__ui/health'); if (r.status === 200) return true } catch { /* not up yet */ }
+    await sleep(150)
+  }
+  return false
 }
 
 try {
@@ -59,6 +101,33 @@ try {
   check('GET / serves HTML', index.status === 200 && index.body.includes('LCARS'))
   check('index injects bootstrap config', index.body.includes('__HERMES_UI__'))
 
+  // ── security headers on the document ──────────────────────────────────────
+  const csp = index.headers.get('content-security-policy') || ''
+  const nonce = (csp.match(/'nonce-([^']+)'/) || [])[1] || ''
+  check('document carries a nonce-based CSP', csp.includes("default-src 'self'") && nonce.length > 0)
+  check('CSP nonce is stamped on the injected bootstrap script', nonce.length > 0 && index.body.includes(`nonce="${nonce}"`))
+  check('document sets X-Content-Type-Options: nosniff', index.headers.get('x-content-type-options') === 'nosniff')
+  check('document blocks cross-origin framing', index.headers.get('x-frame-options') === 'SAMEORIGIN' && csp.includes("frame-ancestors 'self'"))
+  check('document sets Referrer-Policy', index.headers.get('referrer-policy') === 'no-referrer')
+  check('document sets a Permissions-Policy', (index.headers.get('permissions-policy') || '').includes('microphone=(self)'))
+
+  // ── HSTS: only over HTTPS, direct TLS or via a TLS-terminating proxy ───────
+  const HSTS = 'max-age=31536000; includeSubDomains'
+  check('plain-HTTP response carries no HSTS', !index.headers.has('strict-transport-security'))
+  const viaProxy = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'https' } })
+  check('X-Forwarded-Proto: https gets HSTS with includeSubDomains', viaProxy.headers.get('strict-transport-security') === HSTS, viaProxy.headers.get('strict-transport-security') || 'absent')
+  const viaPlain = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'http' } })
+  check('X-Forwarded-Proto: http gets no HSTS', !viaPlain.headers.has('strict-transport-security'))
+  const viaList = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'HTTPS, http' } })
+  check('first X-Forwarded-Proto value wins, case-insensitively', viaList.headers.get('strict-transport-security') === HSTS)
+
+  const tls = startTlsBridge()
+  check('TLS bridge listens', await waitUpTls(tls.base))
+  const tlsIndex = await getTls(tls.base, '/')
+  check('TLS response carries HSTS with includeSubDomains', tlsIndex.headers['strict-transport-security'] === HSTS, String(tlsIndex.headers['strict-transport-security'] || 'absent'))
+  check('TLS response still carries the CSP', String(tlsIndex.headers['content-security-policy'] || '').includes("default-src 'self'"))
+  check('TLS response is the console HTML', tlsIndex.status === 200 && tlsIndex.body.includes('LCARS'))
+
   const app = await get(plain.base, '/js/app.js')
   check('GET /js/app.js serves module', app.status === 200 && app.body.includes('GatewayClient'))
 
@@ -67,6 +136,17 @@ try {
 
   const css = await get(plain.base, '/styles/lcars.css')
   check('GET /styles/lcars.css serves stylesheet', css.status === 200 && css.body.includes('--lcars-black'))
+  check('stylesheet keeps no remote font import', !css.body.includes('fonts.googleapis.com'))
+
+  const fontsCss = await get(plain.base, '/styles/fonts.css')
+  check('GET /styles/fonts.css serves local @font-face', fontsCss.status === 200 && fontsCss.body.includes('@font-face') && fontsCss.body.includes("'Antonio'"))
+  const fontFile = (fontsCss.body.match(/url\((\.\.\/fonts\/[^)]+\.woff2)\)/) || [])[1]
+  if (fontFile) {
+    const f = await get(plain.base, '/' + fontFile.replace('../', ''))
+    check('woff2 font is served with the right MIME', f.status === 200 && f.type.includes('font/woff2'), f.type)
+  } else {
+    check('fonts.css references a local woff2', false)
+  }
 
   const missing = await get(plain.base, '/does-not-exist')
   check('unknown path falls back to SPA', missing.status === 200 && missing.body.includes('LCARS'))
@@ -82,9 +162,11 @@ try {
 
   const login = await get(g, '/__ui/login')
   check('GET /__ui/login serves the login page', login.status === 200 && login.body.includes('Access code'))
+  check('login page carries the CSP', (login.headers.get('content-security-policy') || '').includes("default-src 'self'"))
 
   const asset = await get(g, '/js/app.js')
   check('unauthenticated asset is a gated 401', asset.status === 401 && asset.gate === 'required')
+  check('gated 401 carries nosniff + frame protection', asset.headers.get('x-content-type-options') === 'nosniff' && asset.headers.get('x-frame-options') === 'SAMEORIGIN')
 
   const sess = await get(g, '/__ui/session')
   check('GET /__ui/session reports gated + unauthenticated', sess.status === 200 && JSON.parse(sess.body).gate === true && JSON.parse(sess.body).authenticated === false)
@@ -103,6 +185,7 @@ try {
   failures++
 } finally {
   for (const c of children) c.kill('SIGKILL')
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall smoke checks passed')

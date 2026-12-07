@@ -3,7 +3,8 @@
    A Star Trek (TNG-era) interface skin for the Hermes agent.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Antonio:wght@300;400;500;600;700&family=Oswald:wght@200;300;400;500;600;700&display=swap');
+/* Self-hosted Antonio + Oswald (no third-party font CDN; works offline). */
+@import url('fonts.css');
 
 :root {
   /* LCARS canonical palette */
