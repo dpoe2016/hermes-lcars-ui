@@ -1,6 +1,8 @@
 // app.js — HERMES · LCARS Interface
 import { GatewayClient } from './rpc.js'
 import { DEMO } from './demo.js'
+// @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=3'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -193,6 +195,7 @@ const gw = new GatewayClient({
   onLog: (kind, detail) => { if (kind === 'protocol_error') toast('Protocol desync from gateway', 'err') },
 })
 
+let lastConn = 'idle'
 /**
  * @param {string} s
  * @param {any} [detail]
@@ -204,6 +207,13 @@ function paintConnection(s, detail) {
   const map = { idle: 'standby', connecting: 'hailing…', open: 'online', reconnecting: `re-acquiring (${detail?.attempt || ''})`, closed: 'offline', error: 'fault' }
   const ft = $('#ft-link'); if (ft) ft.textContent = map[s] || s
   const rail = $('#rail-status'); if (rail) rail.innerHTML = `<b>Uplink</b>${esc(map[s] || s)}`
+  // Uplink audio cues on state transitions (not on every repaint).
+  if (s !== lastConn) {
+    if (s === 'open') sfxPlay('online')
+    else if (s === 'error') sfxPlay('error')
+    else if (s === 'closed' && lastConn === 'open') sfxPlay('offline')
+    lastConn = s
+  }
 }
 
 let deepLinked = false
@@ -1077,6 +1087,7 @@ async function send() {
   try {
     setBusy(true)
     await gw.request('prompt.submit', { session_id: state.sessionId, text: wireText }, 300_000)
+    sfxPlay('send')
   } catch (e) {
     setBusy(false)
     toast(`Transmission failed: ${errMsg(e)}`, 'err')
@@ -1096,6 +1107,7 @@ async function stop() {
  * @param {string} v
  */
 function setView(v) {
+  if (v !== state.view) sfxPlay('switch')
   state.view = v
   document.querySelectorAll('.nav[data-view]').forEach((n) => n.classList.toggle('active', (/** @type {HTMLElement} */(n)).dataset.view === v))
   renderView()
@@ -2401,6 +2413,7 @@ function reconnect() {
  * @param {string} [kind]
  */
 function toast(text, kind = '') {
+  sfxPlay(kind === 'err' ? 'error' : kind === 'ok' ? 'ok' : 'tap')
   const toasts = $('#toasts')
   if (!toasts) return
   const t = h('div', { class: `toast ${kind}` }, text)
@@ -2430,6 +2443,32 @@ tick()
 
 // ── boot ───────────────────────────────────────────────────────────────────
 const ftVer = $('#ft-ver'); if (ftVer) ftVer.textContent = `${VER}${managed ? ' · bridge' : ''}`
+
+// Sound effects: the AudioContext unlocks on the first user gesture, and the
+// header control reflects/persists the enabled state and volume.
+sfxUnlock()
+// iOS grants Web Audio "user activation" only for specific events: a touch
+// `pointerdown` does NOT qualify, but `pointerup`/`touchend`/`click`/`keydown`
+// do (a mouse `pointerdown` also does). Listen on the qualifying ones so the
+// context actually unlocks on a touch device.
+for (const ev of ['pointerup', 'touchend', 'click', 'keydown', 'pointerdown']) {
+  window.addEventListener(ev, sfxUnlock, { once: true, passive: true })
+}
+const sfxBtn = $('#sfx-toggle')
+const sfxVol = /** @type {HTMLInputElement | null} */($('#sfx-vol'))
+function paintSfx() {
+  if (sfxBtn) { sfxBtn.classList.toggle('on', sfxEnabled()); sfxBtn.setAttribute('aria-pressed', String(sfxEnabled())) }
+  if (sfxVol) { sfxVol.value = String(Math.round(sfxVolume() * 100)); sfxVol.disabled = !sfxEnabled() }
+}
+sfxBtn?.addEventListener('click', () => { sfxToggle(); paintSfx() })
+sfxVol?.addEventListener('input', () => sfxSetVolume(Number(sfxVol.value) / 100))
+paintSfx()
+// A crisp blip on any control press (nav switches play their own 'switch' cue).
+document.addEventListener('click', (e) => {
+  const el = e.target instanceof Element ? e.target.closest('button, .btn, .seg__btn, .chip, .crumb, .filecell') : null
+  if (el && !el.classList.contains('nav')) sfxPlay('tap')
+})
+
 document.querySelectorAll('.nav[data-view]').forEach((n) => n.addEventListener('click', () => setView((/** @type {HTMLElement} */(n)).dataset.view || 'comms')))
 $('#btn-connect')?.addEventListener('click', openConnect)
 document.querySelector('.brand')?.addEventListener('click', openProfiles)
