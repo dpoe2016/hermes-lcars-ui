@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=5'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=6'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
