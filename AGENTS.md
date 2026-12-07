@@ -67,7 +67,13 @@ node server/bridge.mjs --host 0.0.0.0 --port 4173
 A non-loopback bind **auto-requires an access code** (`--access-code` /
 `HERMES_UI_ACCESS_CODE`); if omitted one is generated and printed at startup. It gates
 every request with HTTP Basic (any username, code as password) plus an `HttpOnly`
-`lcars_gate` cookie that the same-origin WebSocket upgrade sends automatically. A
+`lcars_gate` cookie that the same-origin WebSocket upgrade sends automatically. Because
+an installed iOS home-screen web app never shows the HTTP Basic prompt, an unauthenticated
+**browser navigation** is answered with a `302` to the in-app login page (`/__ui/login`,
+`public/login.html`), which posts the code to `POST /__ui/auth` and gets the cookie; API,
+asset and WebSocket clients still receive a Basic `401` (carrying `x-lcars-gate: required`,
+which `app.js` uses to redirect when a live session expires). `GET /__ui/session` reports
+`{gate, authenticated}` for that check. A
 wildcard `--host 0.0.0.0` is widened to dual-stack (`::`) so IPv6/hostname clients are
 reachable too; if you change the bind/gate logic, keep that WebSocket path working — see
 `authOk` in `server/bridge.mjs`. `/__ui/health` is handled **before** `authOk`, so it
