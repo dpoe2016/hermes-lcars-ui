@@ -467,14 +467,63 @@ html, body {
   font-family: var(--font-label);
   font-size: 15px;
   line-height: 1.5;
-  padding: 11px 14px 11px 20px;
-  min-height: 64px;
+  padding: 9px 14px 9px 20px;
+  min-height: 42px;
   max-height: 45vh;
   outline: none;
 }
 .composer textarea::placeholder { color: #6b5a3a; letter-spacing: 0.06em; }
 .composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: center; margin-left: auto; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: center; }
+
+/* Compact composer tools — the secondary controls (Attach / Keypad / Voice)
+   use this small LCARS pill instead of the full .btn, so the input field keeps
+   the row. Modelled on .seg__btn (11–12px, left-accent bar). */
+.composer__tool {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center;
+  font-family: var(--font-display); font-weight: 600;
+  font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 8px 14px 8px 12px;
+  border: none; border-left: 4px solid var(--gold);
+  background: var(--panel-2); color: var(--gold);
+  border-radius: 3px 14px 14px 3px;
+  transition: filter 0.12s, background 0.12s, color 0.12s, transform 0.1s;
+  white-space: nowrap;
+}
+.composer__tool:hover { filter: brightness(1.2); }
+.composer__tool:active { transform: translateY(1px); }
+.composer__tool.on { background: var(--gold); color: var(--ink); }
+.composer__tool.listening {
+  background: var(--red); color: #fff; border-left-color: var(--red);
+  animation: pulse 1.2s ease-in-out infinite;
+  box-shadow: 0 0 12px var(--red);
+}
+/* Attach menu — one trigger, two sources (managed library / this device). */
+.composer__menu { position: relative; display: inline-flex; }
+.composer__tool--menu { border-left-color: var(--ice); color: var(--ice); }
+.composer__tool--menu.on { background: var(--ice); color: var(--ink); }
+.composer__caret { margin-left: 6px; font-size: 10px; line-height: 1; }
+.composer__pop {
+  position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 40;
+  display: flex; flex-direction: column; gap: 4px; min-width: 132px;
+  padding: 6px; background: var(--panel-2);
+  border: 2px solid #1b1b2c; border-radius: 6px 16px 16px 6px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+}
+.composer__pop[hidden] { display: none; }
+.composer__pop-item {
+  appearance: none; border: none; border-left: 4px solid var(--gold);
+  cursor: pointer; text-align: left;
+  background: transparent; color: var(--gold);
+  font-family: var(--font-display); font-weight: 600; font-size: 12px;
+  letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 9px 14px 9px 12px; border-radius: 3px 12px 12px 3px;
+  transition: background 0.12s, color 0.12s;
+}
+.composer__pop-item:hover { background: var(--gold); color: var(--ink); }
+.composer__pop-item + .composer__pop-item { border-left-color: var(--lavender); color: var(--lavender); }
+.composer__pop-item + .composer__pop-item:hover { background: var(--lavender); color: var(--ink); }
 .composer__actions .btn.listening {
   background: var(--red);
   color: #fff;
@@ -753,7 +802,7 @@ html, body {
   .composer { padding: 10px; gap: 8px; }
   .composer__field { max-width: none; }
   .composer__actions { gap: 6px; }
-  .composer__actions .btn { padding: 7px 12px; font-size: 12px; }
+  .composer__actions .btn, .composer__tool { padding: 7px 12px 7px 10px; font-size: 11px; }
   .composer__hint { display: none; }
 
   .modal { width: min(94vw, 540px); }
