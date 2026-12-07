@@ -2448,8 +2448,13 @@ const ftVer = $('#ft-ver'); if (ftVer) ftVer.textContent = `${VER}${managed ? ' 
 // Sound effects: the AudioContext unlocks on the first user gesture, and the
 // header control reflects/persists the enabled state and volume.
 sfxUnlock()
-window.addEventListener('pointerdown', sfxUnlock, { once: true })
-window.addEventListener('keydown', sfxUnlock, { once: true })
+// iOS grants Web Audio "user activation" only for specific events: a touch
+// `pointerdown` does NOT qualify, but `pointerup`/`touchend`/`click`/`keydown`
+// do (a mouse `pointerdown` also does). Listen on the qualifying ones so the
+// context actually unlocks on a touch device.
+for (const ev of ['pointerup', 'touchend', 'click', 'keydown', 'pointerdown']) {
+  window.addEventListener(ev, sfxUnlock, { once: true, passive: true })
+}
 const sfxBtn = $('#sfx-toggle')
 const sfxVol = /** @type {HTMLInputElement | null} */($('#sfx-vol'))
 function paintSfx() {

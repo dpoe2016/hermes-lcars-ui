@@ -33,6 +33,18 @@ function ctx() {
 }
 
 /**
+ * iOS routes Web Audio output to the ringer/ambient channel, so the hardware
+ * silent switch mutes it (media <audio> keeps playing — Web Audio does not).
+ * iOS 17+ exposes `navigator.audioSession`: switching it to 'playback' moves
+ * output to the media channel so the silent switch no longer mutes us. Must be
+ * set from inside a user gesture; a no-op everywhere else.
+ */
+function preferPlayback() {
+  const s = /** @type {any} */ (navigator).audioSession
+  if (s && s.type !== 'playback') { try { s.type = 'playback' } catch { /* ignore */ } }
+}
+
+/**
  * One tone burst with an exponential attack/decay envelope.
  * @param {AudioContext} c
  * @param {number} f    start frequency (Hz)
@@ -88,15 +100,29 @@ export function sfxPlay(name) {
   if (!c) return
   const seq = SFX[name]
   if (!seq) return
-  const go = () => { try { for (const [f, d, o] of seq) tone(c, f, d, o) } catch { /* ignore */ } }
-  if (c.state === 'suspended') c.resume().then(go).catch(() => {})
-  else go()
+  preferPlayback()
+  // Resume without awaiting: iOS only unlocks audio from *inside* the gesture
+  // handler, so a resume().then(play) defers the play past the gesture and is
+  // silently dropped. Schedule the tones synchronously instead — a suspended
+  // context plays them once it resumes.
+  if (c.state === 'suspended') c.resume().catch(() => {})
+  try { for (const [f, d, o] of seq) tone(c, f, d, o) } catch { /* ignore */ }
 }
 
 /** Resume the AudioContext after the first user gesture (unlock). */
 export function sfxUnlock() {
   const c = ctx()
-  if (c && c.state === 'suspended') c.resume().catch(() => {})
+  if (!c) return
+  preferPlayback()
+  if (c.state === 'suspended') c.resume().catch(() => {})
+  // Starting a (silent) buffer source inside the gesture fully unlocks iOS
+  // audio output; harmless elsewhere.
+  try {
+    const src = c.createBufferSource()
+    src.buffer = c.createBuffer(1, 1, 22050)
+    src.connect(c.destination)
+    src.start(0)
+  } catch { /* ignore */ }
 }
 
 /** @returns {boolean} */
