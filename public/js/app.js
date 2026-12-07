@@ -1059,15 +1059,10 @@ function releaseMic() {
  * @param {'' | 'recording' | 'transcribing'} phase
  */
 function updateVoiceUi(phase) {
-  const btn = $('#btn-voice')
+  voicePhase = phase
   const composer = document.querySelector('.composer')
-  const hint = document.querySelector('.composer__hint')
-  if (btn) {
-    btn.classList.toggle('listening', phase === 'recording')
-    btn.textContent = phase === 'recording' ? 'Stop' : phase === 'transcribing' ? 'Transcribing…' : 'Voice'
-  }
   if (composer) composer.classList.toggle('listening', phase === 'recording')
-  if (hint) hint.textContent = phase === 'recording' ? 'listening…' : phase === 'transcribing' ? 'transcribing…' : 'Enter ↵'
+  paintInput()
 }
 
 async function startRecording() {
@@ -1303,26 +1298,59 @@ function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId |
 /** @param {string} v */
 function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
 
+// Voice recording phase, mirrored from updateVoiceUi so paintInput can reflect
+// it onto the Input menu trigger (red "Stop") and its menu item.
+/** @type {'' | 'recording' | 'transcribing'} */
+let voicePhase = ''
+
+/** Repaint the Input menu (keypad + voice) from state.keypad / voicePhase. */
+function paintInput() {
+  const kp = $('#btn-keypad')
+  if (kp) {
+    kp.classList.toggle('on', state.keypad)
+    kp.setAttribute('aria-pressed', String(state.keypad))
+    kp.textContent = state.keypad ? 'Keypad · On' : 'Keypad'
+  }
+  const vc = $('#btn-voice')
+  if (vc) {
+    vc.classList.toggle('listening', voicePhase === 'recording')
+    vc.textContent = voicePhase === 'recording' ? 'Stop' : voicePhase === 'transcribing' ? 'Transcribing…' : 'Voice'
+  }
+  const trigger = $('#btn-input')
+  if (trigger) {
+    const rec = voicePhase === 'recording'
+    const on = state.keypad || rec || voicePhase === 'transcribing'
+    trigger.classList.toggle('on', on)
+    trigger.classList.toggle('listening', rec)
+    const lbl = trigger.querySelector('.composer__label')
+    if (lbl) lbl.textContent = rec ? 'Stop' : voicePhase === 'transcribing' ? 'Transcribing' : 'Input'
+  }
+}
+
 // The composer is rebuilt on every Comms render, so the outside-click / Esc
-// dismissal for the attach menu is installed exactly once at document level.
+// dismissal for the composer menus (Attach / Input) is installed exactly once
+// at document level, closing any open pop whose wrapper is not the click target.
 let composerDismissReady = false
 function installComposerDismiss() {
   if (composerDismissReady) return
   composerDismissReady = true
-  const close = () => {
-    const pop = document.getElementById('composer-attach-pop')
-    if (!pop || pop.hidden) return
-    pop.hidden = true
-    const btn = document.getElementById('btn-attach')
-    if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false') }
+  const closePop = (/** @type {Element} */ pop) => {
+    if (/** @type {HTMLElement} */ (pop).hidden) return
+    /** @type {HTMLElement} */ (pop).hidden = true
+    const trigger = pop.parentElement && pop.parentElement.querySelector('.composer__tool--menu')
+    if (trigger) { trigger.classList.remove('open'); trigger.setAttribute('aria-expanded', 'false') }
   }
   document.addEventListener('pointerdown', (e) => {
-    const pop = document.getElementById('composer-attach-pop')
-    if (!pop || pop.hidden) return
-    if (pop.parentElement && pop.parentElement.contains(/** @type {Node} */ (e.target))) return
-    close()
+    document.querySelectorAll('.composer__pop').forEach((pop) => {
+      const wrap = pop.parentElement
+      if (wrap && wrap.contains(/** @type {Node} */ (e.target))) return
+      closePop(pop)
+    })
   })
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    document.querySelectorAll('.composer__pop').forEach(closePop)
+  })
 }
 
 function composer() {
@@ -1376,27 +1404,63 @@ function composer() {
     keypadPress(b.dataset.k || '', b.dataset.ch)
   })
 
-  // Attach menu — one compact trigger that replaces the old Library + Device
-  // buttons (both just "attach a file"; Library browses the backend's managed
-  // files, Device opens the OS file sheet). Frees the composer row for the field.
-  const attachPop = h('div', { class: 'composer__pop', id: 'composer-attach-pop', hidden: '' },
-    h('button', { class: 'composer__pop-item', id: 'btn-library', type: 'button', onclick: () => { setAttachOpen(false); openFilePicker() } }, 'Library'),
-    h('button', { class: 'composer__pop-item', id: 'btn-device', type: 'button', onclick: () => { setAttachOpen(false); devicePicker.click() } }, 'Device'),
-  )
-  let attachOpen = false
-  const attachBtn = /** @type {HTMLButtonElement} */(h('button', {
-    class: 'composer__tool composer__tool--menu', id: 'btn-attach', type: 'button',
-    title: 'Attach a file — from the managed library or this device',
-    'aria-haspopup': 'true', 'aria-expanded': 'false',
-    onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setAttachOpen(!attachOpen) },
-  }, 'Attach', h('span', { class: 'composer__caret', 'aria-hidden': 'true' }, '▾')))
-  /** @param {boolean} open */
-  function setAttachOpen(open) {
-    attachOpen = open
-    attachPop.hidden = !open
-    attachBtn.setAttribute('aria-expanded', String(open))
-    attachBtn.classList.toggle('on', open)
+  // Composer menus — one compact trigger per group of secondary controls,
+  // matching the LCARS pill style. Open state is read from the DOM
+  // (`pop[hidden]`) so the document-level dismiss in installComposerDismiss
+  // stays in sync with the trigger.
+  /**
+   * @param {string} id
+   * @param {string} label
+   * @param {string} title
+   * @param {(HTMLElement | '')[]} items
+   * @param {(trigger: HTMLButtonElement) => boolean} [intercept] return true to
+   *   swallow the trigger click (e.g. the Input trigger stops a live recording)
+   */
+  function buildMenu(id, label, title, items, intercept) {
+    const pop = h('div', { class: 'composer__pop', id, hidden: '' }, ...items)
+    const labelEl = h('span', { class: 'composer__label' }, label)
+    const trigger = /** @type {HTMLButtonElement} */(h('button', {
+      class: 'composer__tool composer__tool--menu', id, type: 'button', title,
+      'aria-haspopup': 'true', 'aria-expanded': 'false',
+    }, labelEl, h('span', { class: 'composer__caret', 'aria-hidden': 'true' }, '▾')))
+    const wrap = h('div', { class: 'composer__menu' }, trigger, pop)
+    /** @param {boolean} open */
+    const setOpen = (open) => {
+      pop.hidden = !open
+      trigger.setAttribute('aria-expanded', String(open))
+      trigger.classList.toggle('open', open)
+    }
+    // A trigger click opens/closes unless the caller intercepts it.
+    trigger.addEventListener('click', (/** @type {MouseEvent} */ e) => {
+      e.stopPropagation()
+      if (intercept && intercept(trigger)) return
+      setOpen(pop.hasAttribute('hidden'))
+    })
+    // Any item click runs its handler, then closes the menu.
+    pop.addEventListener('click', (/** @type {MouseEvent} */ e) => {
+      if (/** @type {Element} */(e.target).closest('.composer__pop-item')) setOpen(false)
+    })
+    return wrap
   }
+
+  // Attach menu — replaces the old Library + Device buttons (both just "attach
+  // a file"; Library browses the backend's managed files, Device opens the OS
+  // file sheet).
+  const attachMenu = buildMenu('btn-attach', 'Attach', 'Attach a file — from the managed library or this device', [
+    h('button', { class: 'composer__pop-item', id: 'btn-library', type: 'button', onclick: openFilePicker }, 'Library'),
+    h('button', { class: 'composer__pop-item', id: 'btn-device', type: 'button', onclick: () => devicePicker.click() }, 'Device'),
+  ])
+
+  // Input menu — combines the Keypad toggle and Voice input. The trigger
+  // reflects state: highlight when the keypad is on, and a red "Stop" while
+  // recording (a click then stops recording instead of opening the menu).
+  /** @type {(HTMLElement | '')[]} */
+  const inputItems = [
+    h('button', { class: 'composer__pop-item', id: 'btn-keypad', type: 'button', 'aria-pressed': String(state.keypad), onclick: toggleKeypad }, 'Keypad'),
+  ]
+  if (hasVoice) inputItems.push(h('button', { class: 'composer__pop-item', id: 'btn-voice', type: 'button', onclick: toggleVoice }, 'Voice'))
+  const inputMenu = buildMenu('btn-input', 'Input', 'Text input — LCARS on-screen keypad or voice', inputItems,
+    () => { if (voicePhase === 'recording') { toggleVoice(); return true } return false })
   installComposerDismiss()
 
   const el = h('div', { class: 'composer' },
@@ -1407,11 +1471,9 @@ function composer() {
         ta,
       ),
       h('div', { class: 'composer__actions' },
-        h('button', { class: 'composer__tool', id: 'btn-keypad', type: 'button', title: 'LCARS on-screen keypad — replaces the system keyboard', 'aria-pressed': String(state.keypad), onclick: toggleKeypad }, 'Keypad'),
-        h('div', { class: 'composer__menu' }, attachBtn, attachPop),
-        hasVoice ? h('button', { class: 'composer__tool', id: 'btn-voice', type: 'button', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
+        inputMenu,
+        attachMenu,
         h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
-        h('span', { class: 'composer__hint' }, 'Enter ↵'),
       ),
     ),
     devicePicker,
@@ -1544,12 +1606,7 @@ function applyKeypad(focus = false) {
   const pad = $('#composer-keypad')
   if (pad) pad.classList.toggle('on', state.keypad)
   if (ta) ta.setAttribute('inputmode', state.keypad ? 'none' : 'text')
-  const btn = $('#btn-keypad')
-  if (btn) {
-    btn.classList.toggle('on', state.keypad)
-    btn.setAttribute('aria-pressed', String(state.keypad))
-    btn.textContent = state.keypad ? 'Keypad · On' : 'Keypad'
-  }
+  paintInput()
   if (state.keypad) {
     keypadLayer = 'abc'
     keypadShift = false
