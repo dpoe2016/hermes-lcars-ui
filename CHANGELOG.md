@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
+### Added
+
+- Add LCARS sound effects (#26)
+
 ## [1.1.6] - 2026-12-07
 
 ### Changed
@@ -142,7 +148,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.6...v1.2.0
 [1.1.6]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.1.3...v1.1.4
