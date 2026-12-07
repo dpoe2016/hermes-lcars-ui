@@ -165,8 +165,12 @@ Key methods used: `session.list`, `session.create`, `session.resume`,
   `Content-Security-Policy` (inline scripts are nonced per response),
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
   `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`
-  and `Cross-Origin-Resource-Policy`; `Strict-Transport-Security` is added when
-  serving over TLS.
+  and `Cross-Origin-Resource-Policy`; `Strict-Transport-Security:
+  max-age=31536000; includeSubDomains` is sent whenever the request is HTTPS —
+  the bridge terminating TLS itself, or a TLS-terminating reverse proxy in front
+  forwarding `X-Forwarded-Proto: https`. It is never sent on a plain-HTTP
+  response (browsers ignore it there, and pinning a self-signed LAN host could
+  lock the console out).
 - Fonts are **self-hosted** (`public/fonts/`, OFL) — the console loads no
   third-party font CDN and renders offline.
 - Only static files are served locally; `/api/*` and the `/api/ws` upgrade are proxied.

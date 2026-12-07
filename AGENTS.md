@@ -127,8 +127,13 @@ requires Origin to match Host) and appends `?token=` for the loopback upgrade ga
 
 `server/bridge.mjs` stamps a hardening header set on **every** response via
 `applySecurityHeaders` (nonce-based `Content-Security-Policy`, `nosniff`,
-`SAMEORIGIN`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP;
-`Strict-Transport-Security` only when serving TLS). The CSP nonce is per response
+`SAMEORIGIN`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP).
+`Strict-Transport-Security: max-age=31536000; includeSubDomains` is sent whenever
+the request is HTTPS — either the bridge terminates TLS itself, or a
+TLS-terminating reverse proxy in front forwards `X-Forwarded-Proto: https`
+(`isSecureRequest`). That proxy case is not optional: without it the header
+vanishes silently behind nginx/Caddy, which is exactly what an external "missing
+HSTS" scan reports. A plain-HTTP response must never carry HSTS. The CSP nonce is per response
 and `withNonce` stamps it onto the inline `<script>` tags; `style-src` keeps
 `'unsafe-inline'` because the SPA sets style *attributes* from JS
 (`util.js h` → `setAttribute('style', …)`) — a nonce cannot cover those. The
@@ -137,7 +142,13 @@ document CSP is **dropped** for `/api/*`, `/assets/*` and `/dashboard-plugins/*`
 Fonts are self-hosted under `public/fonts/` (Antonio + Oswald, OFL, latin
 subsets) — never re-add a remote `@import`/`<link>` to a font CDN; it breaks the
 CSP (`style-src`/`font-src`) and the offline PWA shell. `scripts/smoke.mjs`
-asserts the header set — keep those checks passing when you touch the gate.
+asserts the header set — the HSTS checks cover both a plain-HTTP response (no
+header), an `X-Forwarded-Proto: https` request, and a real TLS bridge (spawned
+with a throwaway openssl cert in a temp dir; needs `openssl` on PATH) — keep
+those checks passing when you touch the gate.
+
+Supplying `--tls-cert`/`--tls-key` (or `HERMES_UI_TLS_CERT`/`_KEY`) enables TLS on
+its own; `--tls` is only the "no cert given, generate a self-signed one" switch.
 
 ## Conventions
 

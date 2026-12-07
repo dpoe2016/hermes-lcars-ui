@@ -5,7 +5,10 @@
  * access-code-gated bridge exercises the in-app login flow (the iOS home-screen
  * web app cannot show the HTTP Basic prompt, so that flow must work on its own).
  */
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
+import https from 'node:https'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -46,6 +49,45 @@ async function get(base, pathname, opts = {}) {
   return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', headers: res.headers, body: await res.text() }
 }
 
+/** @type {string[]} */
+const tmpDirs = []
+
+/** Spawn a bridge that terminates TLS itself, with a throwaway self-signed cert in
+ *  a temp dir — never the repo's `.certs/`, which the live instance may be using. */
+function startTlsBridge() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-smoke-tls-'))
+  const cert = path.join(dir, 'cert.pem')
+  const key = path.join(dir, 'key.pem')
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-keyout', key, '-out', cert, '-days', '1', '-nodes', '-subj', '/CN=localhost'], { stdio: 'ignore' })
+  const port = 5819 + Math.floor(Math.random() * 1500)
+  const base = `https://127.0.0.1:${port}`
+  const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), '--port', String(port), '--backend', 'http://127.0.0.1:9', '--tls-cert', cert, '--tls-key', key], { cwd: root, stdio: 'ignore', env: cleanEnv })
+  children.push(child)
+  tmpDirs.push(dir)
+  return { child, base }
+}
+
+/** TLS GET that accepts the smoke bridge's self-signed certificate. @param {string} base @param {string} pathname */
+function getTls(base, pathname) {
+  return new Promise((/** @type {(v: any) => void} */ resolve, /** @type {(e: Error) => void} */ reject) => {
+    https.get(base + pathname, { rejectUnauthorized: false }, (res) => {
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', (c) => { body += c })
+      res.on('end', () => resolve({ status: res.statusCode || 0, headers: res.headers, body }))
+    }).on('error', reject)
+  })
+}
+
+/** @param {string} base */
+async function waitUpTls(base) {
+  for (let i = 0; i < 40; i++) {
+    try { const r = await getTls(base, '/__ui/health'); if (r.status === 200) return true } catch { /* not up yet */ }
+    await sleep(150)
+  }
+  return false
+}
+
 try {
   // ── unauthenticated (loopback, no code): the static surface ────────────────
   const plain = startBridge()
@@ -68,6 +110,23 @@ try {
   check('document blocks cross-origin framing', index.headers.get('x-frame-options') === 'SAMEORIGIN' && csp.includes("frame-ancestors 'self'"))
   check('document sets Referrer-Policy', index.headers.get('referrer-policy') === 'no-referrer')
   check('document sets a Permissions-Policy', (index.headers.get('permissions-policy') || '').includes('microphone=(self)'))
+
+  // ── HSTS: only over HTTPS, direct TLS or via a TLS-terminating proxy ───────
+  const HSTS = 'max-age=31536000; includeSubDomains'
+  check('plain-HTTP response carries no HSTS', !index.headers.has('strict-transport-security'))
+  const viaProxy = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'https' } })
+  check('X-Forwarded-Proto: https gets HSTS with includeSubDomains', viaProxy.headers.get('strict-transport-security') === HSTS, viaProxy.headers.get('strict-transport-security') || 'absent')
+  const viaPlain = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'http' } })
+  check('X-Forwarded-Proto: http gets no HSTS', !viaPlain.headers.has('strict-transport-security'))
+  const viaList = await get(plain.base, '/', { headers: { 'x-forwarded-proto': 'HTTPS, http' } })
+  check('first X-Forwarded-Proto value wins, case-insensitively', viaList.headers.get('strict-transport-security') === HSTS)
+
+  const tls = startTlsBridge()
+  check('TLS bridge listens', await waitUpTls(tls.base))
+  const tlsIndex = await getTls(tls.base, '/')
+  check('TLS response carries HSTS with includeSubDomains', tlsIndex.headers['strict-transport-security'] === HSTS, String(tlsIndex.headers['strict-transport-security'] || 'absent'))
+  check('TLS response still carries the CSP', String(tlsIndex.headers['content-security-policy'] || '').includes("default-src 'self'"))
+  check('TLS response is the console HTML', tlsIndex.status === 200 && tlsIndex.body.includes('LCARS'))
 
   const app = await get(plain.base, '/js/app.js')
   check('GET /js/app.js serves module', app.status === 200 && app.body.includes('GatewayClient'))
@@ -126,6 +185,7 @@ try {
   failures++
 } finally {
   for (const c of children) c.kill('SIGKILL')
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall smoke checks passed')

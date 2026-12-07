@@ -73,10 +73,13 @@ const SPAWN = has('spawn') || process.env.HERMES_UI_SPAWN === '1'
 const OPEN = has('open')
 const DEV = has('dev')
 
-// TLS options (needed for microphone / voice input on non-loopback origins)
-const TLS_ENABLED = has('tls') || process.env.HERMES_UI_TLS === '1'
+// TLS options (needed for microphone / voice input on non-loopback origins).
+// Supplying a certificate/key IS a request for TLS: the documented
+// `--tls-cert cert.pem --tls-key key.pem` form (no `--tls` flag) silently served
+// plain HTTP before.
 const TLS_CERT = args['tls-cert'] || process.env.HERMES_UI_TLS_CERT
 const TLS_KEY = args['tls-key'] || process.env.HERMES_UI_TLS_KEY
+const TLS_ENABLED = has('tls') || process.env.HERMES_UI_TLS === '1' || Boolean(TLS_CERT || TLS_KEY)
 const CERT_DIR = path.resolve(__dirname, '..', '.certs')
 const DEFAULT_CERT = path.join(CERT_DIR, 'lcars-cert.pem')
 const DEFAULT_KEY = path.join(CERT_DIR, 'lcars-key.pem')
@@ -386,12 +389,40 @@ function contentSecurityPolicy(nonce) {
 }
 
 /**
+ * HSTS. Sent only to clients that reached us over HTTPS: browsers ignore the
+ * header on plain-HTTP responses, and pinning a self-signed LAN host that is
+ * also reachable over HTTP could lock the console out.
+ */
+const HSTS_VALUE = 'max-age=31536000; includeSubDomains'
+
+/**
+ * Whether this request arrived (and is answered) over HTTPS — either the bridge
+ * terminates TLS itself (`--tls`), or a TLS-terminating reverse proxy in front
+ * forwarded the request (`X-Forwarded-Proto: https`). Without the proxy case the
+ * header silently disappears behind nginx/Caddy, which is exactly what a
+ * "missing HSTS" scan reports.
+ *
+ * Trusting the header is safe here: a client spoofing it on a plain-HTTP
+ * request only ever gets an HSTS header back on a response the browser would
+ * ignore anyway.
+ * @param {http.IncomingMessage} req
+ * @returns {boolean}
+ */
+function isSecureRequest(req) {
+  if (TLS_ENABLED) return true
+  const raw = req.headers['x-forwarded-proto']
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return typeof value === 'string' && value.split(',')[0].trim().toLowerCase() === 'https'
+}
+
+/**
  * Apply the baseline hardening headers to a response and return the per-response
  * CSP nonce (HTML callers stamp it onto inline <script> tags via `withNonce`).
+ * @param {http.IncomingMessage} req
  * @param {http.ServerResponse} res
  * @returns {string}
  */
-function applySecurityHeaders(res) {
+function applySecurityHeaders(req, res) {
   const nonce = crypto.randomBytes(16).toString('base64')
   res.setHeader('Content-Security-Policy', contentSecurityPolicy(nonce))
   res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -401,10 +432,7 @@ function applySecurityHeaders(res) {
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
   res.setHeader('Permissions-Policy', PERMISSIONS_POLICY)
-  // HSTS is only meaningful (and only honoured by browsers) over HTTPS. On a
-  // plain-HTTP loopback bind it is ignored, and pinning a self-signed LAN host
-  // could lock the console out — so send it only when actually serving TLS.
-  if (TLS_ENABLED) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
+  if (isSecureRequest(req)) res.setHeader('Strict-Transport-Security', HSTS_VALUE)
   return nonce
 }
 
@@ -557,7 +585,7 @@ let server = null
  * @param {http.ServerResponse} res
  */
 function handleRequest(req, res) {
-  const nonce = applySecurityHeaders(res)
+  const nonce = applySecurityHeaders(req, res)
   if (req.url === '/__ui/health') {
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
