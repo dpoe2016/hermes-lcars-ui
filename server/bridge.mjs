@@ -188,12 +188,13 @@ function readBody(req) {
 
 /**
  * @param {http.ServerResponse} res
+ * @param {string} nonce
  */
-function serveLogin(res) {
+function serveLogin(res, nonce) {
   fs.readFile(path.join(PUBLIC_DIR, 'login.html'), (err, html) => {
     if (err) { res.writeHead(401, UNAUTHORIZED).end('Access code required\n'); return }
     // `x-lcars-login` tells sw.js to keep this out of the offline shell cache.
-    res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store', 'x-lcars-login': '1' }).end(html)
+    res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store', 'x-lcars-login': '1' }).end(withNonce(html.toString(), nonce))
   })
 }
 
@@ -352,11 +353,80 @@ const MIME = {
   '.ico': 'image/x-icon',
 }
 
+// ── security headers ────────────────────────────────────────────────────────
+// Every response the bridge emits carries a hardening header set. The CSP is
+// nonce-based for scripts — the only inline scripts are the injected bootstrap
+// config (`injectBootstrap`) and the login page, both nonced per response.
+// Styles keep `'unsafe-inline'` because the SPA sets style *attributes* from JS
+// (`el.setAttribute('style', …)` in util.js `h`), which a nonce cannot cover. The
+// page only ever talks to its own origin, so `connect-src 'self'` covers REST
+// (`/api/*`) and the WebSocket (`/api/ws`).
+const PERMISSIONS_POLICY = 'camera=(), geolocation=(), microphone=(self), clipboard-write=(self)'
+
+/**
+ * @param {string} nonce
+ * @returns {string}
+ */
+function contentSecurityPolicy(nonce) {
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'self'",
+    "form-action 'self'",
+    `script-src 'self' 'nonce-${nonce}'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self' data:",
+    "media-src 'self' data:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+  ].join('; ')
+}
+
+/**
+ * Apply the baseline hardening headers to a response and return the per-response
+ * CSP nonce (HTML callers stamp it onto inline <script> tags via `withNonce`).
+ * @param {http.ServerResponse} res
+ * @returns {string}
+ */
+function applySecurityHeaders(res) {
+  const nonce = crypto.randomBytes(16).toString('base64')
+  res.setHeader('Content-Security-Policy', contentSecurityPolicy(nonce))
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  res.setHeader('Permissions-Policy', PERMISSIONS_POLICY)
+  // HSTS is only meaningful (and only honoured by browsers) over HTTPS. On a
+  // plain-HTTP loopback bind it is ignored, and pinning a self-signed LAN host
+  // could lock the console out — so send it only when actually serving TLS.
+  if (TLS_ENABLED) res.setHeader('Strict-Transport-Security', 'max-age=31536000')
+  return nonce
+}
+
+/**
+ * Stamp the response nonce onto every inline <script> tag, so the CSP's
+ * `script-src 'nonce-…'` admits the injected bootstrap and login script.
+ * External `<script src>` needs no nonce (`'self'` covers it) but a stray one is
+ * harmless.
+ * @param {string} html
+ * @param {string} nonce
+ * @returns {string}
+ */
+function withNonce(html, nonce) {
+  return html.replace(/<script(?=[\s>])/gi, `<script nonce="${nonce}"`)
+}
+
 /**
  * @param {http.IncomingMessage} req
  * @param {http.ServerResponse} res
+ * @param {string} nonce
  */
-function serveStatic(req, res) {
+function serveStatic(req, res, nonce) {
   let urlPath = decodeURIComponent(new URL(req.url || '/', 'http://x').pathname)
   if (urlPath === '/') urlPath = '/index.html'
   const filePath = path.join(PUBLIC_DIR, path.normalize(urlPath))
@@ -369,7 +439,7 @@ function serveStatic(req, res) {
       // SPA fallback
       fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
         if (e2) { res.writeHead(404).end('Not found'); return }
-        res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store' }).end(injectBootstrap(html))
+        res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store' }).end(withNonce(injectBootstrap(html), nonce))
       })
       return
     }
@@ -379,7 +449,7 @@ function serveStatic(req, res) {
     if (DEV || ext === '.html') headers['cache-control'] = 'no-store'
     else headers['cache-control'] = 'public, max-age=3600'
     const body = ext === '.html'
-      ? injectBootstrap(data)
+      ? withNonce(injectBootstrap(data), nonce)
       : (ext === '.js' || ext === '.mjs')
         ? data.toString().replace(/(from\s+|import\s+)['"](\.\/[^'"]+)['"]/g, `$1'$2?v=${BUILD_TS}'`)
         : data
@@ -487,6 +557,7 @@ let server = null
  * @param {http.ServerResponse} res
  */
 function handleRequest(req, res) {
+  const nonce = applySecurityHeaders(res)
   if (req.url === '/__ui/health') {
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
@@ -494,7 +565,7 @@ function handleRequest(req, res) {
   }
   // Gate handling that must stay reachable without the code: the login page and
   // its submit endpoint, plus a session probe the app polls to notice expiry.
-  if (req.url === '/__ui/login') return serveLogin(res)
+  if (req.url === '/__ui/login') return serveLogin(res, nonce)
   if (req.url === '/__ui/session') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
       .end(JSON.stringify({ ok: true, gate: Boolean(ACCESS_CODE), authenticated: authOk(req) }))
@@ -514,9 +585,13 @@ function handleRequest(req, res) {
   if (ACCESS_CODE) {
     res.setHeader('set-cookie', `${COOKIE_NAME}=${COOKIE_VALUE}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)
   }
-  if (req.url?.startsWith('/api/') || req.url === '/api') return proxyRest(req, res)
-  if (req.url?.startsWith('/assets/') || req.url?.startsWith('/dashboard-plugins/')) return proxyRest(req, res)
-  serveStatic(req, res)
+  // Proxied responses are backend subresources (JSON, assets, plugin files) —
+  // they keep the baseline headers but not the document CSP, which belongs to
+  // the bridge-served HTML and could break a plugin that ships its own inline
+  // scripts as a document.
+  if (req.url?.startsWith('/api/') || req.url === '/api') { res.removeHeader('Content-Security-Policy'); return proxyRest(req, res) }
+  if (req.url?.startsWith('/assets/') || req.url?.startsWith('/dashboard-plugins/')) { res.removeHeader('Content-Security-Policy'); return proxyRest(req, res) }
+  serveStatic(req, res, nonce)
 }
 
 /**

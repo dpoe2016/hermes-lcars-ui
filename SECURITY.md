@@ -31,6 +31,10 @@ This project is a **local operator interface** for a Hermes agent gateway.
   and prefer an SSH tunnel.
 - Only static files are served locally; everything under `/api/*` (HTTP) and
   `/api/*` (WebSocket upgrade) is proxied to the configured Hermes backend.
+- Every response carries a hardening header set (nonce-based CSP, `nosniff`,
+  clickjacking/framing protection, `Referrer-Policy`, `Permissions-Policy`,
+  COOP/CORP; HSTS over TLS). Fonts are self-hosted, so the console talks to no
+  third-party origin.
 - In `--spawn` mode a random session token is generated per run and passed to the
   spawned `hermes dashboard`; it is never written to the page.
 

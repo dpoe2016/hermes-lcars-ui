@@ -161,6 +161,14 @@ Key methods used: `session.list`, `session.create`, `session.resume`,
 ## Security
 
 - The dashboard session token stays **server-side** (bridge mode).
+- Every bridge response carries a hardening header set: a nonce-based
+  `Content-Security-Policy` (inline scripts are nonced per response),
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
+  `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`
+  and `Cross-Origin-Resource-Policy`; `Strict-Transport-Security` is added when
+  serving over TLS.
+- Fonts are **self-hosted** (`public/fonts/`, OFL) — the console loads no
+  third-party font CDN and renders offline.
 - Only static files are served locally; `/api/*` and the `/api/ws` upgrade are proxied.
 - The bridge binds to `127.0.0.1` by default. To reach it from another machine,
   bind `--host 0.0.0.0` — a non-loopback bind requires a shared `--access-code`
@@ -182,6 +190,8 @@ node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
 public/
   index.html          LCARS shell
   styles/lcars.css    LCARS design system (palette, pills, elbows, panels)
+  styles/fonts.css    self-hosted @font-face (Antonio, Oswald)
+  fonts/              self-hosted woff2 + OFL licenses
   js/app.js           views, store, event handling
   js/rpc.js           JSON-RPC WebSocket client (reconnect + heartbeat)
   js/demo.js          synthetic data for ?demo=1

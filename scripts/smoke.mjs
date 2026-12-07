@@ -43,7 +43,7 @@ async function waitUp(/** @type {string} */ base) {
 /** @param {string} base @param {string} pathname @param {{headers?: Record<string,string>, redirect?: 'follow'|'manual'}} [opts] */
 async function get(base, pathname, opts = {}) {
   const res = await fetch(base + pathname, { headers: opts.headers, redirect: opts.redirect })
-  return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', body: await res.text() }
+  return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', headers: res.headers, body: await res.text() }
 }
 
 try {
@@ -59,6 +59,16 @@ try {
   check('GET / serves HTML', index.status === 200 && index.body.includes('LCARS'))
   check('index injects bootstrap config', index.body.includes('__HERMES_UI__'))
 
+  // ── security headers on the document ──────────────────────────────────────
+  const csp = index.headers.get('content-security-policy') || ''
+  const nonce = (csp.match(/'nonce-([^']+)'/) || [])[1] || ''
+  check('document carries a nonce-based CSP', csp.includes("default-src 'self'") && nonce.length > 0)
+  check('CSP nonce is stamped on the injected bootstrap script', nonce.length > 0 && index.body.includes(`nonce="${nonce}"`))
+  check('document sets X-Content-Type-Options: nosniff', index.headers.get('x-content-type-options') === 'nosniff')
+  check('document blocks cross-origin framing', index.headers.get('x-frame-options') === 'SAMEORIGIN' && csp.includes("frame-ancestors 'self'"))
+  check('document sets Referrer-Policy', index.headers.get('referrer-policy') === 'no-referrer')
+  check('document sets a Permissions-Policy', (index.headers.get('permissions-policy') || '').includes('microphone=(self)'))
+
   const app = await get(plain.base, '/js/app.js')
   check('GET /js/app.js serves module', app.status === 200 && app.body.includes('GatewayClient'))
 
@@ -67,6 +77,17 @@ try {
 
   const css = await get(plain.base, '/styles/lcars.css')
   check('GET /styles/lcars.css serves stylesheet', css.status === 200 && css.body.includes('--lcars-black'))
+  check('stylesheet keeps no remote font import', !css.body.includes('fonts.googleapis.com'))
+
+  const fontsCss = await get(plain.base, '/styles/fonts.css')
+  check('GET /styles/fonts.css serves local @font-face', fontsCss.status === 200 && fontsCss.body.includes('@font-face') && fontsCss.body.includes("'Antonio'"))
+  const fontFile = (fontsCss.body.match(/url\((\.\.\/fonts\/[^)]+\.woff2)\)/) || [])[1]
+  if (fontFile) {
+    const f = await get(plain.base, '/' + fontFile.replace('../', ''))
+    check('woff2 font is served with the right MIME', f.status === 200 && f.type.includes('font/woff2'), f.type)
+  } else {
+    check('fonts.css references a local woff2', false)
+  }
 
   const missing = await get(plain.base, '/does-not-exist')
   check('unknown path falls back to SPA', missing.status === 200 && missing.body.includes('LCARS'))
@@ -82,9 +103,11 @@ try {
 
   const login = await get(g, '/__ui/login')
   check('GET /__ui/login serves the login page', login.status === 200 && login.body.includes('Access code'))
+  check('login page carries the CSP', (login.headers.get('content-security-policy') || '').includes("default-src 'self'"))
 
   const asset = await get(g, '/js/app.js')
   check('unauthenticated asset is a gated 401', asset.status === 401 && asset.gate === 'required')
+  check('gated 401 carries nosniff + frame protection', asset.headers.get('x-content-type-options') === 'nosniff' && asset.headers.get('x-frame-options') === 'SAMEORIGIN')
 
   const sess = await get(g, '/__ui/session')
   check('GET /__ui/session reports gated + unauthenticated', sess.status === 200 && JSON.parse(sess.body).gate === true && JSON.parse(sess.body).authenticated === false)

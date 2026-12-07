@@ -123,6 +123,22 @@ them and must be told to proceed.
 The WS tunnel rewrites `Host`/`Origin` to the backend authority (its DNS-rebinding guard
 requires Origin to match Host) and appends `?token=` for the loopback upgrade gate.
 
+## Security headers & self-hosted fonts
+
+`server/bridge.mjs` stamps a hardening header set on **every** response via
+`applySecurityHeaders` (nonce-based `Content-Security-Policy`, `nosniff`,
+`SAMEORIGIN`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, COOP/CORP;
+`Strict-Transport-Security` only when serving TLS). The CSP nonce is per response
+and `withNonce` stamps it onto the inline `<script>` tags; `style-src` keeps
+`'unsafe-inline'` because the SPA sets style *attributes* from JS
+(`util.js h` → `setAttribute('style', …)`) — a nonce cannot cover those. The
+document CSP is **dropped** for `/api/*`, `/assets/*` and `/dashboard-plugins/*`
+(backend subresources / plugin documents that may ship their own inline scripts).
+Fonts are self-hosted under `public/fonts/` (Antonio + Oswald, OFL, latin
+subsets) — never re-add a remote `@import`/`<link>` to a font CDN; it breaks the
+CSP (`style-src`/`font-src`) and the offline PWA shell. `scripts/smoke.mjs`
+asserts the header set — keep those checks passing when you touch the gate.
+
 ## Conventions
 
 - **Always work in a feature or fix branch — never commit to `main` directly.** Every
