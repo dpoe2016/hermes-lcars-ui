@@ -502,7 +502,7 @@ html, body {
 /* Attach menu — one trigger, two sources (managed library / this device). */
 .composer__menu { position: relative; display: inline-flex; }
 .composer__tool--menu { border-left-color: var(--ice); color: var(--ice); }
-.composer__tool--menu.on { background: var(--ice); color: var(--ink); }
+.composer__tool--menu.on, .composer__tool--menu.open { background: var(--ice); color: var(--ink); }
 .composer__caret { margin-left: 6px; font-size: 10px; line-height: 1; }
 .composer__pop {
   position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 40;
@@ -524,6 +524,9 @@ html, body {
 .composer__pop-item:hover { background: var(--gold); color: var(--ink); }
 .composer__pop-item + .composer__pop-item { border-left-color: var(--lavender); color: var(--lavender); }
 .composer__pop-item + .composer__pop-item:hover { background: var(--lavender); color: var(--ink); }
+.composer__pop-item.on { background: var(--gold); color: var(--ink); }
+.composer__pop-item.on:hover { filter: brightness(1.15); }
+.composer__label { display: inline; }
 .composer__actions .btn.listening {
   background: var(--red);
   color: #fff;
