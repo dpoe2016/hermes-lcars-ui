@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>HERMES · LCARS Access</title>
+    <meta name="theme-color" content="#05050c" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+    <!-- Self-contained: this page is served BEFORE authentication, so it must not
+         pull the app stylesheet or JS (those are themselves gated). Everything
+         below is inline and matches the LCARS palette in styles/lcars.css. -->
+    <style>
+      :root {
+        --space: #05050c;
+        --panel: #0a0a14;
+        --orange: #ff9900;
+        --gold: #ffcc66;
+        --ice: #99ccff;
+        --red: #cc4444;
+        --text: #ffd9a0;
+        --text-dim: #b98a4a;
+        --ink: #05050c;
+        --radius: 22px;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0; height: 100%;
+        background: radial-gradient(120% 120% at 50% 0%, #0b0b1a 0%, #05050c 70%);
+        color: var(--text);
+        font-family: 'Antonio', 'Oswald', 'Helvetica Neue', Arial, sans-serif;
+        letter-spacing: 0.02em;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        display: flex; align-items: center; justify-content: center;
+        min-height: 100%;
+        padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+      }
+      .wrap { width: 100%; max-width: 420px; }
+      .elbow {
+        height: 26px; background: var(--orange);
+        border-radius: var(--radius) var(--radius) 0 0;
+      }
+      .frame {
+        position: relative;
+        background: var(--panel);
+        border-left: 10px solid var(--orange);
+        border-radius: 0 0 var(--radius) var(--radius);
+        padding: 30px 28px 34px;
+      }
+      .brand { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+      .brand__name { font-size: 30px; font-weight: 700; color: var(--gold); letter-spacing: 0.04em; }
+      .brand__sub { font-size: 12px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.22em; }
+      .divider { height: 6px; margin: 18px 0 22px; background: var(--ice); border-radius: 3px; opacity: 0.85; }
+      label {
+        display: block; font-size: 12px; text-transform: uppercase;
+        letter-spacing: 0.22em; color: var(--text-dim); margin-bottom: 8px;
+      }
+      input[type="password"], input[type="text"] {
+        width: 100%; padding: 14px 16px;
+        background: var(--ink); color: var(--gold);
+        border: 2px solid #1c1c30; border-radius: 12px;
+        font-family: 'SF Mono', ui-monospace, Menlo, Consolas, monospace;
+        font-size: 18px; letter-spacing: 0.08em;
+        caret-color: var(--orange);
+      }
+      input:focus { outline: none; border-color: var(--orange); }
+      button {
+        width: 100%; margin-top: 18px; padding: 15px 16px;
+        background: var(--orange); color: var(--ink);
+        border: none; border-radius: 12px;
+        font-family: inherit; font-size: 17px; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.16em;
+        cursor: pointer;
+      }
+      button:active { background: var(--gold); }
+      button[disabled] { opacity: 0.5; }
+      .msg {
+        min-height: 20px; margin-top: 14px;
+        font-size: 14px; letter-spacing: 0.06em; color: var(--red);
+      }
+      .hint { margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="elbow"></div>
+      <form class="frame" id="form" autocomplete="off">
+        <div class="brand">
+          <span class="brand__name">Hermes</span>
+          <span class="brand__sub">LCARS · Access</span>
+        </div>
+        <div class="divider"></div>
+        <label for="code">Access code</label>
+        <input id="code" name="code" type="password" inputmode="text"
+               autocomplete="off" autocapitalize="off" autocorrect="off"
+               spellcheck="false" placeholder="••••••••••" required />
+        <button id="submit" type="submit">Establish Uplink</button>
+        <div class="msg" id="msg" role="alert" aria-live="assertive"></div>
+        <div class="hint">The code is printed by the bridge at startup.</div>
+      </form>
+    </div>
+    <script>
+      (function () {
+        var form = document.getElementById('form');
+        var input = document.getElementById('code');
+        var btn = document.getElementById('submit');
+        var msg = document.getElementById('msg');
+        input.focus();
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var code = input.value.trim();
+          if (!code) { msg.textContent = 'Enter the access code.'; return; }
+          btn.disabled = true;
+          msg.textContent = '';
+          fetch('/__ui/auth', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ code: code }),
+            cache: 'no-store',
+          }).then(function (res) {
+            if (res.ok) {
+              // The gate cookie is set — return to the console (cache-busted so
+              // the stale login shell cannot be served from the HTTP cache).
+              location.replace('/?v=' + Date.now());
+              return;
+            }
+            return res.json().catch(function () { return {}; }).then(function (body) {
+              btn.disabled = false;
+              input.select();
+              msg.textContent = (body && body.error) || 'Access denied.';
+            });
+          }).catch(function () {
+            btn.disabled = false;
+            msg.textContent = 'Uplink unreachable — try again.';
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

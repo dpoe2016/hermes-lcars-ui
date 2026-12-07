@@ -37,7 +37,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req)
       .then((res) => {
-        if (res && res.ok && res.type === 'basic') {
+        if (res && res.ok && res.type === 'basic' && !res.headers.get('x-lcars-login')) {
           const copy = res.clone()
           caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {})
         }
