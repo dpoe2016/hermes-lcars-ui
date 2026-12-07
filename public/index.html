@@ -13,7 +13,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" sizes="any" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <link rel="stylesheet" href="styles/lcars.css" />
+    <link rel="stylesheet" href="styles/lcars.css?v=3" />
   </head>
   <body>
     <div id="root">
@@ -46,6 +46,16 @@
               </div>
             </div>
             <div class="head__spacer"></div>
+            <div class="sfx" title="Sound effects">
+              <button class="sfx__btn" id="sfx-toggle" aria-pressed="false" aria-label="Toggle sound effects">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="sfx__cone" d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor" />
+                  <path class="sfx__wave" d="M15 8.5a4.5 4.5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  <path class="sfx__wave" d="M17.6 6a8 8 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+              </button>
+              <input class="sfx__vol" id="sfx-vol" type="range" min="0" max="100" step="1" value="50" aria-label="Sound volume" />
+            </div>
             <div class="lamps">
               <span class="lamp" id="lamp-link" title="Gateway link"></span>
               <span class="lamp" id="lamp-busy" title="Agent activity"></span>
@@ -88,6 +98,6 @@
       <div class="toasts" id="toasts"></div>
     </div>
 
-    <script type="module" src="js/app.js"></script>
+    <script type="module" src="js/app.js?v=3"></script>
   </body>
 </html>

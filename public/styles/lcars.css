@@ -896,3 +896,24 @@ html, body {
 .logline--debug { border-left-color: #3a3a55; opacity: 0.8; }
 .logline--debug .logline__lvl { background: #3a3a55; color: var(--text-dim); }
 
+/* Sound effects control — LCARS pill + volume, matching the .seg idiom */
+.sfx { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.sfx__btn {
+  appearance: none; border: none; border-left: 4px solid var(--mauve); cursor: pointer;
+  background: var(--panel-2); color: var(--text-dim);
+  padding: 6px 10px 6px 8px; border-radius: 3px 14px 14px 3px;
+  display: inline-flex; align-items: center;
+  transition: filter 0.12s, color 0.12s, background 0.12s, border-color 0.12s;
+}
+.sfx__btn:hover { filter: brightness(1.2); }
+.sfx__btn svg { width: 16px; height: 16px; display: block; }
+.sfx__btn:not(.on) .sfx__wave { display: none; }
+.sfx__btn.on { background: var(--mauve); color: var(--ink); border-left-color: var(--gold); }
+.sfx__vol { width: 76px; height: 4px; accent-color: var(--gold); background: transparent; cursor: pointer; }
+.sfx__vol:disabled { opacity: 0.4; cursor: default; }
+
+/* Phones: keep the on/off pill, drop the volume fader to save header space */
+@media (max-width: 640px) {
+  .sfx__vol { display: none; }
+}
+
