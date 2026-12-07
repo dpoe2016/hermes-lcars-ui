@@ -42,6 +42,37 @@ const PUBLIC_DIR = path.resolve(__dirname, '..', 'public')
 // code is fetched without requiring users to hard-refresh the browser.
 const BUILD_TS = Date.now()
 
+/**
+ * Cache-bust stamp for asset URLs. Derived from the newest mtime under
+ * `public/` (cached briefly) instead of the process start time: editing or
+ * deploying a file then yields a NEW URL for it, so the browser fetches it
+ * fresh even though the running bridge keeps serving `max-age=3600`, while
+ * unchanged files keep their URL and stay cached.
+ * @returns {number}
+ */
+let _stamp = 0
+let _stampAt = 0
+function assetStamp() {
+  const now = Date.now()
+  if (_stamp && now - _stampAt < 2000) return _stamp
+  let newest = 0
+  /** @param {string} dir */
+  const walk = (dir) => {
+    /** @type {import('fs').Dirent[]} */
+    let entries
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const e of entries) {
+      const p = path.join(dir, e.name)
+      if (e.isDirectory()) { walk(p); continue }
+      try { const s = fs.statSync(p); if (s.mtimeMs > newest) newest = s.mtimeMs } catch { /* ignore */ }
+    }
+  }
+  walk(PUBLIC_DIR)
+  _stamp = Math.round(newest) || BUILD_TS
+  _stampAt = now
+  return _stamp
+}
+
 // ── args ────────────────────────────────────────────────────────────────────
 /**
  * @typedef {Record<string, any> & { flags: Set<string> }} ParsedArgs
@@ -479,7 +510,7 @@ function serveStatic(req, res, nonce) {
     const body = ext === '.html'
       ? withNonce(injectBootstrap(data), nonce)
       : (ext === '.js' || ext === '.mjs')
-        ? data.toString().replace(/(from\s+|import\s+)['"](\.\/[^'"]+)['"]/g, `$1'$2?v=${BUILD_TS}'`)
+        ? data.toString().replace(/(from\s+|import\s+)['"](\.[^'"]+)['"]/g, `$1'$2?v=${assetStamp()}'`)
         : data
     res.writeHead(200, headers).end(body)
   })
@@ -494,7 +525,7 @@ function injectBootstrap(html) {
     .toString()
     // Cache-bust local href/src (relative or root-absolute); skip external/data/anchors.
     .replace(/\b(href|src)=(['"])(?!https?:|\/\/|data:|#|[a-z][a-z0-9+.-]*:)([^'"]+)\2/gi,
-      (m, attr, q, p) => `${attr}=${q}${p}?v=${BUILD_TS}${q}`)
+      (m, attr, q, p) => `${attr}=${q}${p}?v=${assetStamp()}${q}`)
     .replace('</head>', `<script>window.__HERMES_UI__=${cfg};</script>\n</head>`)
 }
 
