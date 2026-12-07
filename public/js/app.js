@@ -349,9 +349,21 @@ function onGatewayEvent(type, payload, params) {
     case 'reasoning.available':
       if (forActive) appendReasoning(payload.text || '')
       break
-    case 'message.interim':
-      if (forActive && payload.text) appendDelta(payload.text + '\n')
+    case 'message.interim': {
+      // A segment boundary, not a delta: the gateway re-posts this segment's
+      // full text here (already delivered as message.delta frames) and flags it
+      // `already_streamed`. Appending it again doubles the text on screen, so
+      // only take commentary that was never streamed — and never re-take text
+      // that is already the tail of the open message.
+      if (!forActive) break
+      const text = payload.text || ''
+      if (!text) break
+      const last = state.messages[state.messages.length - 1]
+      const shown = last && last.role === 'assistant' ? (last.text || '') : ''
+      if (payload.already_streamed || shown.trimEnd().endsWith(text.trim())) break
+      appendDelta(text + '\n')
       break
+    }
     case 'message.complete':
       if (forActive) finishAssistant(payload)
       break
