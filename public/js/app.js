@@ -1303,8 +1303,30 @@ function draftKey() { return DRAFT_PREFIX + (state.storedId || state.sessionId |
 /** @param {string} v */
 function saveDraft(v) { try { if (v) localStorage.setItem(draftKey(), v); else localStorage.removeItem(draftKey()) } catch { /* private mode */ } }
 
+// The composer is rebuilt on every Comms render, so the outside-click / Esc
+// dismissal for the attach menu is installed exactly once at document level.
+let composerDismissReady = false
+function installComposerDismiss() {
+  if (composerDismissReady) return
+  composerDismissReady = true
+  const close = () => {
+    const pop = document.getElementById('composer-attach-pop')
+    if (!pop || pop.hidden) return
+    pop.hidden = true
+    const btn = document.getElementById('btn-attach')
+    if (btn) { btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false') }
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const pop = document.getElementById('composer-attach-pop')
+    if (!pop || pop.hidden) return
+    if (pop.parentElement && pop.parentElement.contains(/** @type {Node} */ (e.target))) return
+    close()
+  })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
+}
+
 function composer() {
-  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…  (Enter to send · Shift+Enter newline · Library/Device attach · drop/paste files)' }))
+  const ta = /** @type {HTMLTextAreaElement} */(h('textarea', { id: 'composer-input', rows: 1, placeholder: 'Type an order and press Transmit…' }))
   try { ta.value = localStorage.getItem(draftKey()) || '' } catch { /* private mode */ }
   autoGrow(ta)
   /** @type {ReturnType<typeof setTimeout> | 0} */
@@ -1354,6 +1376,29 @@ function composer() {
     keypadPress(b.dataset.k || '', b.dataset.ch)
   })
 
+  // Attach menu — one compact trigger that replaces the old Library + Device
+  // buttons (both just "attach a file"; Library browses the backend's managed
+  // files, Device opens the OS file sheet). Frees the composer row for the field.
+  const attachPop = h('div', { class: 'composer__pop', id: 'composer-attach-pop', hidden: '' },
+    h('button', { class: 'composer__pop-item', id: 'btn-library', type: 'button', onclick: () => { setAttachOpen(false); openFilePicker() } }, 'Library'),
+    h('button', { class: 'composer__pop-item', id: 'btn-device', type: 'button', onclick: () => { setAttachOpen(false); devicePicker.click() } }, 'Device'),
+  )
+  let attachOpen = false
+  const attachBtn = /** @type {HTMLButtonElement} */(h('button', {
+    class: 'composer__tool composer__tool--menu', id: 'btn-attach', type: 'button',
+    title: 'Attach a file — from the managed library or this device',
+    'aria-haspopup': 'true', 'aria-expanded': 'false',
+    onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); setAttachOpen(!attachOpen) },
+  }, 'Attach', h('span', { class: 'composer__caret', 'aria-hidden': 'true' }, '▾')))
+  /** @param {boolean} open */
+  function setAttachOpen(open) {
+    attachOpen = open
+    attachPop.hidden = !open
+    attachBtn.setAttribute('aria-expanded', String(open))
+    attachBtn.classList.toggle('on', open)
+  }
+  installComposerDismiss()
+
   const el = h('div', { class: 'composer' },
     keypad,
     h('div', { class: 'composer__bar' },
@@ -1362,10 +1407,9 @@ function composer() {
         ta,
       ),
       h('div', { class: 'composer__actions' },
-        h('button', { class: 'btn btn--ghost', id: 'btn-keypad', type: 'button', title: 'LCARS on-screen keypad — replaces the system keyboard', 'aria-pressed': String(state.keypad), onclick: toggleKeypad }, 'Keypad'),
-        h('button', { class: 'btn btn--ghost', id: 'btn-library', title: 'Attach from library', onclick: openFilePicker }, 'Library'),
-        h('button', { class: 'btn btn--ghost', id: 'btn-device', title: 'Attach from this device', onclick: () => devicePicker.click() }, 'Device'),
-        hasVoice ? h('button', { class: 'btn btn--ghost', id: 'btn-voice', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
+        h('button', { class: 'composer__tool', id: 'btn-keypad', type: 'button', title: 'LCARS on-screen keypad — replaces the system keyboard', 'aria-pressed': String(state.keypad), onclick: toggleKeypad }, 'Keypad'),
+        h('div', { class: 'composer__menu' }, attachBtn, attachPop),
+        hasVoice ? h('button', { class: 'composer__tool', id: 'btn-voice', type: 'button', title: 'Voice input — record and transcribe', onclick: toggleVoice }, 'Voice') : '',
         h('button', { class: 'btn', id: 'btn-send', onclick: send }, 'Transmit'),
         h('span', { class: 'composer__hint' }, 'Enter ↵'),
       ),
