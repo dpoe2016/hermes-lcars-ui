@@ -79,6 +79,11 @@ bundles the running code.
 - **Notifications** — background tabs get a Web Notification + app badge when a turn
   finishes.
 - **Composer** — draft autosave per session, `↑`/`↓` input history, `Ctrl/Cmd+Enter` to send.
+- **Keypad** — a **Keypad** control in the Composer toggles a docked on-screen keypad
+  drawn entirely from LCARS primitives (letters/`?123` layers, shift, backspace, space,
+  return). It is for tablets, where the OS keyboard cannot be themed: while on, the
+  composer runs with `inputmode="none"` so the native keyboard stays down and every
+  keystroke is routed through the LCARS keys. The choice is persisted.
 - **Profiles** — the header shows the active agent name (from the Hermes profile); click it
   to switch the sticky active profile.
 - **Installable / mobile** — a web app manifest plus an app-shell service worker make the

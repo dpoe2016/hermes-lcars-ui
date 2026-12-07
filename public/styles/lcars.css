@@ -438,9 +438,11 @@ html, body {
   background: var(--panel-2);
   padding: 12px 14px;
   display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-items: center;
+  align-items: stretch;
 }
+.composer__bar { display: flex; gap: 12px; align-items: center; }
 .composer__field {
   flex: 1;
   max-width: 780px;
@@ -470,7 +472,7 @@ html, body {
   outline: none;
 }
 .composer textarea::placeholder { color: #6b5a3a; letter-spacing: 0.06em; }
-.composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: center; margin-left: auto; flex: none; }
+.composer__actions { display: flex; flex-direction: row; gap: 8px; align-items: center; margin-left: auto; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .composer__hint { font-size: 10px; letter-spacing: 0.18em; color: var(--text-dim); text-align: right; text-transform: uppercase; align-self: center; }
 .composer__actions .btn.listening {
   background: var(--red);
@@ -937,6 +939,35 @@ html, body {
 .sfx__btn.on { background: var(--mauve); color: var(--ink); border-left-color: var(--gold); }
 .sfx__vol { width: 76px; height: 4px; accent-color: var(--gold); background: transparent; cursor: pointer; }
 .sfx__vol:disabled { opacity: 0.4; cursor: default; }
+
+/* LCARS on-screen keypad (tablets) — a touch keypad drawn from LCARS
+   primitives, for iOS/Android where the OS keyboard itself cannot be themed.
+   Docked in the composer, toggled by the composer's "Keypad" control. */
+.keypad { display: none; flex-direction: column; gap: 6px; width: 100%; max-width: 780px; }
+.keypad.on { display: flex; }
+.keypad__row { display: flex; gap: 6px; }
+.keypad__key {
+  flex: 1 1 0; min-width: 0; min-height: 46px;
+  appearance: none; cursor: pointer;
+  font-family: var(--font-display); font-weight: 600;
+  font-size: 18px; letter-spacing: 0.05em;
+  color: var(--gold); background: var(--panel-2);
+  border: none; border-left: 4px solid var(--orange);
+  border-radius: 3px 12px 12px 3px; padding: 0 4px;
+  transition: filter 0.1s, background 0.1s, color 0.1s, transform 0.06s;
+}
+.keypad__key:hover { filter: brightness(1.25); }
+.keypad__key:active { transform: translateY(1px); background: var(--orange); color: var(--ink); }
+.keypad__key--fn { font-size: 13px; letter-spacing: 0.1em; color: var(--ice); border-left-color: var(--ice); }
+.keypad__key--accent { color: var(--lavender); border-left-color: var(--lavender); }
+.keypad__key.on { background: var(--gold); color: var(--ink); border-left-color: var(--gold); }
+.keypad__key--accent.on { background: var(--lavender); }
+.keypad__key--w16 { flex-grow: 1.6; }
+.keypad__key--w2 { flex-grow: 2; }
+.keypad__key--w5 { flex-grow: 5; }
+.keypad__key--space { background: #17172e; color: var(--text-dim); letter-spacing: 0.28em; }
+.keypad__key--space:active { background: var(--orange); color: var(--ink); }
+#btn-keypad.on { background: var(--gold); color: var(--ink); border-color: var(--gold); }
 
 /* Phones: keep the on/off pill, drop the volume fader to save header space */
 @media (max-width: 640px) {
