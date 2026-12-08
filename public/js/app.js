@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG, DEMO_PDF } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=7'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=8'
 import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -3277,6 +3277,68 @@ if ('serviceWorker' in navigator && !demo && window.isSecureContext) {
   })
 }
 
+// ── Auto-update (PWA): pick up a redeployed build without a manual refresh ──
+// The bridge stamps every asset URL with a cache-bust token derived from the
+// newest mtime under `public/` (assetStamp), and index.html is served `no-store`
+// — so the app.js script URL in the served HTML is a live fingerprint of the
+// deployed code. Poll it (a small GET of index.html, no-store) and reload when it
+// changes, so an installed home-screen app picks up a new build on its own. A
+// bridge started before the assetStamp change freezes that token, so the poll
+// cannot see an edit there; the manual Refresh button (revalidateAssets, which
+// bypasses the HTTP cache) stays the fallback, and a bridge restart restores it.
+const AUTO_UPDATE_MS = 30_000
+let deployStamp = ''
+let updatePending = false
+
+/** The app.js URL the page actually loaded (bridge-stamped), or '' if absent. */
+function loadedAssetStamp() {
+  const el = document.querySelector('script[src*="app.js"]')
+  return el ? (el.getAttribute('src') || '') : ''
+}
+
+/** The app.js URL the bridge currently serves, read from the shell HTML. */
+async function servedAssetStamp() {
+  const res = await fetch('index.html', { cache: 'no-store' })
+  if (!res.ok) return null
+  const html = await res.text()
+  const m = /<script[^>]*\bsrc=["']([^"']*app\.js[^"']*)["']/i.exec(html)
+  return m ? m[1] : null
+}
+
+/** Is the operator mid-task (streaming, or a non-empty draft to lose)? */
+function operatorBusy() {
+  if (state.streaming) return true
+  const ta = /** @type {HTMLTextAreaElement | null} */(document.getElementById('composer-input'))
+  return Boolean(ta && ta.value.trim())
+}
+
+/** Poll the served shell for a changed build and reload into it once idle. */
+async function checkForUpdate() {
+  if (document.visibilityState !== 'visible' || !deployStamp) return
+  let served = null
+  try { served = await servedAssetStamp() } catch { return } // offline / transient
+  if (!served || served === deployStamp) return
+  if (updatePending) {
+    // Already flagged once — reload the moment the operator is idle.
+    if (!operatorBusy()) hardReload()
+    return
+  }
+  updatePending = true
+  if (operatorBusy()) { toast('New version available — reloading when idle', 'info'); return }
+  toast('New version — reloading…', 'info')
+  hardReload()
+}
+
+if (window.isSecureContext) {
+  deployStamp = loadedAssetStamp()
+  if (deployStamp) {
+    setInterval(() => { void checkForUpdate() }, AUTO_UPDATE_MS)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void checkForUpdate() })
+    window.addEventListener('online', () => { void checkForUpdate() })
+  }
+}
+if (demo) window.__lcarsCheckUpdate = checkForUpdate
+
 /**
  * Hard-refresh: revalidate every same-origin asset this page loaded, then reload.
  * A plain reload only re-fetches index.html (served `no-store`); the JS/CSS URLs
@@ -3298,13 +3360,25 @@ async function hardReload() {
         reg.installing.removeEventListener('statechange', onReady)
         reg.update()
         // Force reload with cache-bust to avoid serving from any intermediate cache.
-        location.replace(location.href + '?refresh=' + Date.now())
+        location.replace(reloadUrl())
       }
     })
     return
   }
   // No SW update available — just force a fresh load.
-  location.replace(location.href + '?refresh=' + Date.now())
+  location.replace(reloadUrl())
+}
+
+/**
+ * The current URL with a fresh `refresh` cache-bust token. Built through
+ * URLSearchParams so an existing query (e.g. `?view=…`, `?demo=1`) is preserved
+ * instead of being corrupted into `…?view=…?refresh=…`.
+ * @returns {string}
+ */
+function reloadUrl() {
+  const u = new URL(location.href)
+  u.searchParams.set('refresh', String(Date.now()))
+  return u.href
 }
 
 /**

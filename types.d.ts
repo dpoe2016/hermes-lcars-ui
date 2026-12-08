@@ -8,4 +8,6 @@ interface Window {
   __HERMES_UI_DEMO__?: boolean
   /** Direct mode only: a dashboard session token exposed by a static host. */
   __HERMES_SESSION_TOKEN__?: string
+  /** Demo-only test seam: run the PWA auto-update check on demand. */
+  __lcarsCheckUpdate?: () => Promise<void>
 }
