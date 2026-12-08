@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.10] - 2026-12-08
+
+### Fixed
+
+- Span the keypad across the composer row with button-styled keys (#57)
+
 ## [1.2.9] - 2026-12-08
 
 ### Fixed
@@ -204,7 +210,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.9...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.10...HEAD
+[1.2.10]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.9...v1.2.10
 [1.2.9]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.8...v1.2.9
 [1.2.8]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.7...v1.2.8
 [1.2.7]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.6...v1.2.7

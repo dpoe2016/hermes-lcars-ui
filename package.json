@@ -1,6 +1,6 @@
 {
   "name": "hermes-lcars-ui",
-  "version": "1.2.9",
+  "version": "1.2.10",
   "private": false,
   "description": "A Star Trek LCARS interface for the Hermes agent gateway — a zero-dependency operator console.",
   "type": "module",
