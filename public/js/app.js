@@ -123,6 +123,7 @@ function errMsg(e) {
   filesSearching: boolean
   filesTruncated: boolean
   filesMatches: FsEntry[]
+  sessionsQuery: string
   keypad: boolean
 }} */
 const state = {
@@ -160,6 +161,7 @@ const state = {
   filesSearching: false,
   filesTruncated: false,
   filesMatches: [],
+  sessionsQuery: '',
   keypad: false,
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
@@ -1907,9 +1909,81 @@ function meter(label, value, pct, accent = '') {
  * @param {HTMLElement} main
  */
 function renderSessions(main) {
-  const list = h('div', { class: 'list' })
-  if (!state.sessions.length) list.append(h('div', { class: 'empty' }, h('h2', {}, 'No logs'), h('p', {}, 'No stored sessions were found on this vessel.')))
-  state.sessions.forEach((s, i) => {
+  main.append(
+    strap('Sessions', `${state.sessions.length} stored logs`,
+      h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
+      h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshSessions }, 'Refresh'),
+    ),
+    h('section', { class: 'panel', style: 'flex:1' },
+      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Log archive'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, 'select to open')),
+      h('div', { class: 'panel__bar panel__bar--search' },
+        h('span', { class: 'filesearch' },
+          h('span', { class: 'filesearch__icon', html: SVG_SEARCH }),
+          h('input', {
+            class: 'filesearch__input', id: 'sessions-search', type: 'text', spellcheck: 'false',
+            placeholder: 'Search logs…', value: state.sessionsQuery,
+            oninput: (/** @type {Event} */ e) => setSessionsQuery(/** @type {HTMLInputElement} */(e.target).value),
+            onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') { setSessionsQuery(''); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() } },
+          }),
+          h('button', { class: 'filesearch__clear', id: 'sessions-search-clear', title: 'Clear search', hidden: !state.sessionsQuery, onclick: () => { setSessionsQuery(''); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() } }, '×'),
+        ),
+        h('span', { class: 'panel__spacer' }),
+        h('span', { class: 'panel__label', id: 'sessions-search-status' }, ''),
+      ),
+      h('div', { class: 'panel__body' }, h('div', { class: 'list', id: 'session-list' })),
+    ),
+  )
+  refreshSessionsSearchChrome()
+  renderSessionList()
+}
+
+// ── Sessions: search ────────────────────────────────────────────────────────
+// The stored-session list is already a small in-memory array (session.list,
+// capped at 60), so this is a plain local filter — no tree walk, no network.
+/** @param {string} v */
+function setSessionsQuery(v) {
+  state.sessionsQuery = v
+  refreshSessionsSearchChrome()
+  renderSessionList()
+}
+
+/**
+ * Sessions matching the current query (title / preview / id / source).
+ * @returns {Session[]}
+ */
+function sessionsFiltered() {
+  const q = state.sessionsQuery.trim().toLowerCase()
+  if (!q) return state.sessions
+  return state.sessions.filter((s) => [s.title, s.preview, s.id, s.source].some((f) => (f || '').toLowerCase().includes(q)))
+}
+
+/** Sync the search box, clear button and match-count label with state. */
+function refreshSessionsSearchChrome() {
+  const input = /** @type {HTMLInputElement | null} */($('#sessions-search'))
+  if (input && input.value !== state.sessionsQuery) input.value = state.sessionsQuery
+  const clear = $('#sessions-search-clear'); if (clear) clear.hidden = !state.sessionsQuery
+  const el = $('#sessions-search-status')
+  if (el) {
+    const q = state.sessionsQuery.trim()
+    if (!q) { el.textContent = '' }
+    else { const n = sessionsFiltered().length; el.textContent = `${n} match${n === 1 ? '' : 'es'}` }
+  }
+}
+
+/** Paint the stored-session list (filtered by the search query). */
+function renderSessionList() {
+  const list = $('#session-list')
+  if (!list) return
+  list.textContent = ''
+  const rows = sessionsFiltered()
+  const q = state.sessionsQuery.trim()
+  if (!rows.length) {
+    list.append(q
+      ? h('div', { class: 'empty' }, h('h2', {}, 'No matches'), h('p', {}, `No stored sessions match “${q}”.`))
+      : h('div', { class: 'empty' }, h('h2', {}, 'No logs'), h('p', {}, 'No stored sessions were found on this vessel.')))
+    return
+  }
+  rows.forEach((s, i) => {
     list.append(h('div', { class: `card ${s.id === state.storedId ? 'active' : ''}`, onclick: () => resumeSession(s.id) },
       h('div', { class: 'card__idx' }, String(i + 1).padStart(2, '0')),
       h('div', { class: 'card__main' },
@@ -1923,16 +1997,6 @@ function renderSessions(main) {
       h('button', { class: 'card__del', title: 'Delete session', 'aria-label': 'Delete session', html: SVG_X, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); deleteSession(s) } }),
     ))
   })
-  main.append(
-    strap('Sessions', `${state.sessions.length} stored logs`,
-      h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
-      h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshSessions }, 'Refresh'),
-    ),
-    h('section', { class: 'panel', style: 'flex:1' },
-      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Log archive'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, 'select to open')),
-      h('div', { class: 'panel__body' }, list),
-    ),
-  )
 }
 
 // LCARS confirmation modal (reused for destructive actions).
