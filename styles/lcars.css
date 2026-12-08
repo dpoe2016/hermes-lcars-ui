@@ -237,8 +237,6 @@ html, body {
 .nav--teal { background: var(--teal); }
 .nav--lime { background: var(--lime); }
 
-.rail__block { background: var(--panel-2); border-radius: 0 18px 18px 0; padding: 12px 16px; color: var(--text-dim); font-size: 11px; letter-spacing: 0.14em; }
-.rail__block b { color: var(--gold); display: block; font-size: 12px; letter-spacing: 0.2em; margin-bottom: 3px; }
 
 /* ── Main ──────────────────────────────────────────────────────────────── */
 .main {
@@ -795,7 +793,7 @@ html, body {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .rail__spacer, .rail__block { display: none; }
+  .rail__spacer { display: none; }
   .nav {
     flex: 1 1 0;
     min-width: 0;
