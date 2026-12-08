@@ -1,6 +1,6 @@
 // app.js — HERMES · LCARS Interface
 import { GatewayClient } from './rpc.js'
-import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG } from './demo.js'
+import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG, DEMO_PDF } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
 import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=7'
 import {
@@ -2652,7 +2652,7 @@ function renderFileList() {
  * @returns {HTMLElement}
  */
 function fileRow(e, dirLabel = '') {
-  const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+  const kind = fileKind(e)
   const sel = state.filePreview && state.filePreview.path === e.path
   return h('button', { class: `filerow filerow--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
     h('span', { class: 'filerow__name' }, (e.is_directory ? '▸ ' : '') + e.name),
@@ -2665,16 +2665,31 @@ function fileRow(e, dirLabel = '') {
 const SVG_DIR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
 const SVG_IMG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 18l5-5 3 3 3-3 4 4"/></svg>'
 const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/></svg>'
+const SVG_PDF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/><path d="M8.5 13h7M8.5 16.5h4.5"/></svg>'
 const SVG_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const SVG_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>'
+
+/**
+ * @param {FsEntry} e
+ * @returns {'dir' | 'img' | 'pdf' | 'file'}
+ */
+function fileKind(e) {
+  if (e.is_directory) return 'dir'
+  const m = (e.mime_type || '').toLowerCase()
+  if (isPdf(m, e.name)) return 'pdf'
+  if (m.startsWith('image/')) return 'img'
+  return 'file'
+}
 
 /**
  * @param {FsEntry} e
  * @returns {string}
  */
 function fileIconSvg(e) {
-  if (e.is_directory) return SVG_DIR
-  if ((e.mime_type || '').startsWith('image/')) return SVG_IMG
+  const kind = fileKind(e)
+  if (kind === 'dir') return SVG_DIR
+  if (kind === 'img') return SVG_IMG
+  if (kind === 'pdf') return SVG_PDF
   return SVG_FILE
 }
 
@@ -2683,7 +2698,7 @@ function fileIconSvg(e) {
  * @returns {HTMLElement}
  */
 function fileCell(e) {
-  const kind = e.is_directory ? 'dir' : (e.mime_type || '').startsWith('image/') ? 'img' : 'file'
+  const kind = fileKind(e)
   const sel = state.filePreview && state.filePreview.path === e.path
   return h('button', { class: `filecell filecell--${kind}${sel ? ' sel' : ''}`, title: e.path, onclick: () => (e.is_directory ? loadFiles(e.path) : loadFilePreview(e)) },
     h('span', { class: 'filecell__icon', html: fileIconSvg(e) }),
@@ -2715,6 +2730,7 @@ function demoRead(e) {
   const mime = e.mime_type || 'application/octet-stream'
   let dataUrl = ''
   if (mime === 'image/png') dataUrl = DEMO_PNG
+  else if (isPdf(mime, e.name)) dataUrl = DEMO_PDF
   else {
     const bytes = new TextEncoder().encode(DEMO_FILE_TEXT[e.path] || `(demo file) ${e.name}\n`)
     let bin = ''
@@ -2727,6 +2743,7 @@ function demoRead(e) {
 function paintFilePreview() {
   const box = $('#file-preview')
   if (!box) return
+  revokeFilePreviewBlob()
   box.textContent = ''
   const p = state.filePreview
   if (!p) { box.append(h('div', { class: 'syslog__empty' }, 'Select a file to preview.')); return }
@@ -2741,9 +2758,76 @@ function paintFilePreview() {
     ),
   )
   if (p.mime.startsWith('image/')) box.append(h('img', { class: 'filepreview__img', src: p.dataUrl, alt: p.name }))
+  else if (isPdf(p.mime, p.name)) {
+    // The read API hands back the bytes base64 in `data_url`; an <iframe> wants a
+    // URL, and a data: frame is blocked by the CSP (`frame-src`), so promote the
+    // payload to a blob: object URL (allowed by `frame-src 'self' blob:`).
+    const url = dataUrlToObjectUrl(p.dataUrl, 'application/pdf')
+    if (url) {
+      filePreviewBlob = url
+      box.append(h('iframe', { class: 'filepreview__pdf', src: url, title: `${p.name} — PDF preview` }))
+    } else {
+      box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
+    }
+  }
   else if (isMarkdown(p.mime, p.name)) box.append(h('div', { class: 'filepreview__md msg__body', html: markdown(decodeDataUrlText(p.dataUrl).slice(0, 400000)) }))
   else if (isTexty(p.mime)) box.append(h('pre', { class: 'filepreview__text' }, decodeDataUrlText(p.dataUrl).slice(0, 200000)))
   else box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
+}
+
+// The blob: URL backing the current PDF preview, revoked whenever the preview
+// is repainted so its object does not leak across selections.
+/** @type {string | null} */
+let filePreviewBlob = null
+
+function revokeFilePreviewBlob() {
+  if (filePreviewBlob) { try { URL.revokeObjectURL(filePreviewBlob) } catch { /* noop */ } filePreviewBlob = null }
+}
+
+/**
+ * Turn the read API's base64 `data:` URL into a `blob:` object URL an <iframe>
+ * can load (a `data:` frame is refused by the CSP).
+ * @param {string} dataUrl
+ * @param {string} [fallbackMime]
+ * @returns {string} the object URL, or '' if the payload could not be decoded
+ */
+function dataUrlToObjectUrl(dataUrl, fallbackMime = 'application/octet-stream') {
+  const blob = dataUrlToBlob(dataUrl, fallbackMime)
+  if (!blob) return ''
+  try { return URL.createObjectURL(blob) } catch { return '' }
+}
+
+/**
+ * @param {string} dataUrl
+ * @param {string} [fallbackMime]
+ * @returns {Blob | null}
+ */
+function dataUrlToBlob(dataUrl, fallbackMime = 'application/octet-stream') {
+  if (!dataUrl || !dataUrl.startsWith('data:')) return null
+  const comma = dataUrl.indexOf(',')
+  if (comma < 0) return null
+  const meta = dataUrl.slice(5, comma)
+  const mime = meta.split(';')[0] || fallbackMime
+  const payload = dataUrl.slice(comma + 1)
+  try {
+    if (/;base64/i.test(meta)) {
+      const bin = atob(payload)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      return new Blob([bytes], { type: mime })
+    }
+    return new Blob([decodeURIComponent(payload)], { type: mime })
+  } catch { return null }
+}
+
+/**
+ * @param {string} mime
+ * @param {string} name
+ * @returns {boolean}
+ */
+function isPdf(mime, name) {
+  const m = (mime || '').toLowerCase()
+  return m === 'application/pdf' || m === 'application/x-pdf' || /\.pdf$/i.test(name || '')
 }
 
 /**

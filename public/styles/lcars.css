@@ -876,6 +876,7 @@ html, body {
 .filerow:hover { background: rgba(255, 153, 0, 0.07); }
 .filerow--dir { border-left-color: var(--gold); }
 .filerow--img { border-left-color: var(--lavender); }
+.filerow--pdf { border-left-color: var(--red); }
 .filerow.sel { background: rgba(255, 204, 102, 0.12); border-left-color: var(--gold); }
 .filerow__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filerow__size, .filerow__time { flex: none; font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
@@ -911,6 +912,7 @@ html, body {
 .filepreview__name { color: var(--text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filepreview__acts { display: flex; gap: 8px; flex-wrap: wrap; }
 .filepreview__img { max-width: 100%; border-radius: 6px; border: 1px solid #23233a; }
+.filepreview__pdf { width: 100%; height: 70vh; min-height: 320px; border: 1px solid #23233a; border-radius: 6px; background: #0a0a14; }
 .filepreview__text {
   font-family: var(--font-mono); font-size: 11px; line-height: 1.5; color: #bfe6e6;
   background: #0a0a14; border-left: 3px solid var(--teal); border-radius: 0 6px 6px 0;
@@ -952,12 +954,14 @@ html, body {
 .filecell::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; border-radius: 4px 0 0 4px; background: var(--ice); }
 .filecell--dir::before { background: var(--gold); }
 .filecell--img::before { background: var(--lavender); }
+.filecell--pdf::before { background: var(--red); }
 .filecell:hover { border-color: var(--gold); }
 .filecell.sel { border-color: var(--gold); background: linear-gradient(180deg, rgba(255, 204, 102, 0.14), rgba(255, 204, 102, 0.04)); }
 .filecell__icon { display: block; width: 46px; height: 46px; }
 .filecell__icon svg { width: 100%; height: 100%; display: block; }
 .filecell--dir .filecell__icon { color: var(--gold); }
 .filecell--img .filecell__icon { color: var(--lavender); }
+.filecell--pdf .filecell__icon { color: var(--red); }
 .filecell--file .filecell__icon { color: var(--ice); }
 .filecell__name { max-width: 100%; font-size: 12px; letter-spacing: 0.02em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .logline {

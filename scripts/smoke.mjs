@@ -108,6 +108,7 @@ try {
   check('CSP nonce is stamped on the injected bootstrap script', nonce.length > 0 && index.body.includes(`nonce="${nonce}"`))
   check('document sets X-Content-Type-Options: nosniff', index.headers.get('x-content-type-options') === 'nosniff')
   check('document blocks cross-origin framing', index.headers.get('x-frame-options') === 'SAMEORIGIN' && csp.includes("frame-ancestors 'self'"))
+  check('CSP admits blob frames for the PDF preview', csp.includes("frame-src 'self' blob:"))
   check('document sets Referrer-Policy', index.headers.get('referrer-policy') === 'no-referrer')
   check('document sets a Permissions-Policy', (index.headers.get('permissions-policy') || '').includes('microphone=(self)'))
 

@@ -61,8 +61,9 @@ bundles the running code.
   auto-refresh).
 - **Model** — provider and model manifest (`model.options`).
 - **Files** — browse the backend's managed file library (`/api/files`): navigate
-  directories (LCARS breadcrumbs), preview text, **rendered markdown**, and images
-  (`/api/files/read`), download, and switch between a **list** and an **icon grid** view.
+  directories (LCARS breadcrumbs), preview text, **rendered markdown**, images, and
+  **embedded PDFs** (`/api/files/read`), download, and switch between a **list** and an
+  **icon grid** view.
   The preview pane is resizable (drag the LCARS splitter). A **search** bar filters the
   current folder live, or — with the **Library** scope — walks the whole tree
   recursively (breadth-first over `/api/files`, bounded, with results labelled by folder
