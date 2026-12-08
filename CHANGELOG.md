@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.8] - 2026-12-08
+
+### Changed
+
+- Drop the redundant Uplink status block from the rail (#51)
+
 ## [1.2.7] - 2026-12-07
 
 ### Added
@@ -192,7 +198,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.7...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.8...HEAD
+[1.2.8]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.7...v1.2.8
 [1.2.7]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.6...v1.2.7
 [1.2.6]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.5...v1.2.6
 [1.2.5]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.2.4...v1.2.5
