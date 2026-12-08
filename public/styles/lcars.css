@@ -657,18 +657,25 @@ html, body {
 @keyframes warp { 0%, 100% { transform: scaleY(0.5); opacity: 0.4; } 50% { transform: scaleY(1.4); opacity: 1; } }
 
 /* ── Modal ─────────────────────────────────────────────────────────────── */
+/* A modal must not black out the console behind it: a question (clarify,
+   approval) is answered *while reading* the feed it is about, so the scrim is
+   a light dim only and carries no blur (the old 0.78 + blur(2px) smeared the
+   whole console into an unreadable black). The panel instead frosts whatever
+   it covers itself, so its own text stays crisp without darkening the rest. */
 .scrim {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.78);
+  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.34);
   display: flex; align-items: center; justify-content: center; z-index: 50;
-  backdrop-filter: blur(2px);
+  padding: 18px;
 }
 .modal {
   width: min(620px, 92vw);
-  background: var(--panel);
+  background: rgba(10, 10, 20, 0.92);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  backdrop-filter: blur(16px) saturate(1.25);
   border: 3px solid var(--orange);
   border-radius: 12px;
   overflow: hidden;
-  box-shadow: 0 0 60px rgba(255,153,0,0.35);
+  box-shadow: 0 0 50px rgba(255,153,0,0.30), 0 20px 60px rgba(0,0,0,0.75);
 }
 .modal__bar { background: var(--orange); color: var(--ink); font-family: var(--font-display); letter-spacing: 0.24em; text-transform: uppercase; padding: 10px 20px; font-size: 20px; }
 .modal__body { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
