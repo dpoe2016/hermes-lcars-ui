@@ -38,8 +38,12 @@ release path. Give a PR exactly one release label — `major`, `minor`, or `buil
 `package.json` (+ lockfile), inserts a CHANGELOG section whose bullets are the PR
 titles merged since the last `v…` tag (PR label `bug` → `### Fixed`, `enhancement`
 → `### Added`, otherwise `### Changed`), commits that as "Bump version to X.Y.Z",
-tags `vX.Y.Z` and releases it through the release workflow. A merge without a
-release label changes nothing; a manual run of the "Auto version bump" workflow
+tags `vX.Y.Z` and releases it through the release workflow. Choose the label by
+size: **`build` is the default for small changes** (fixes, tweaks, and most
+features); reserve `minor` and `major` for genuine feature milestones and
+breaking changes. The label *is* the version — the bot merges its bump and tags
+it on merge, so a too-high label cannot be walked back afterwards. A merge
+without a release label changes nothing; a manual run of the "Auto version bump" workflow
 (Actions tab, default `build`) cuts a release without a PR. The bot lands its
 bump as its own "Bump version to X.Y.Z" PR, runs `npm ci` + `npm test` itself and
 reports the required check on its commit (GitHub holds CI runs of bot-authored
