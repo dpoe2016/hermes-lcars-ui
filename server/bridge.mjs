@@ -406,6 +406,11 @@ function contentSecurityPolicy(nonce) {
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
+    // The managed-file preview renders PDFs in an <iframe> loaded from a
+    // blob: object URL (the bytes come back base64 in `data_url`), so frames
+    // must admit blob: — `default-src 'self'` alone blocks it. <object>/<embed>
+    // stay off (object-src 'none'); only same-origin and blob: frames load.
+    "frame-src 'self' blob:",
     "frame-ancestors 'self'",
     "form-action 'self'",
     `script-src 'self' 'nonce-${nonce}'`,

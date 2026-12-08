@@ -73,11 +73,13 @@ export const DEMO_FILES = {
     { name: 'images', is_directory: true },
     { name: 'readme.md', size: 1420, mime_type: 'text/markdown' },
     { name: 'crew-manifest.csv', size: 860, mime_type: 'text/csv' },
+    { name: 'flight-manual.pdf', size: 184320, mime_type: 'application/pdf' },
   ],
   'library/reports': [
     { name: 'archive', is_directory: true },
     { name: 'status-report.md', size: 5120, mime_type: 'text/markdown' },
     { name: 'warp-diagnostics.json', size: 2210, mime_type: 'application/json' },
+    { name: 'sensor-sweep.pdf', size: 96256, mime_type: 'application/pdf' },
   ],
   'library/reports/archive': [
     { name: 'stardate-41153-status.md', size: 4096, mime_type: 'text/markdown' },
@@ -95,6 +97,10 @@ export const DEMO_FILES = {
 // A 1×1 PNG so the image preview renders offline instead of a broken tile.
 export const DEMO_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+// A tiny valid one-page PDF (renders in the file preview's <iframe> offline).
+export const DEMO_PDF =
+  'data:application/pdf;base64,JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMjAgMjIwXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA5NCA+PgpzdHJlYW0KQlQgL0YxIDIwIFRmIDI0IDE1MCBUZCAoTENBUlMgIExpYnJhcnkpIFRqIEVUCkJUIC9GMSAxMiBUZiAyNCAxMjAgVGQgKERlbW8gUERGIHByZXZpZXcpIFRqIEVUCgplbmRzdHJlYW0KZW5kb2JqCjUgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDA2NCAwMDAwMCBuIAowMDAwMDAwMTIxIDAwMDAwIG4gCjAwMDAwMDAyNDcgMDAwMDAgbiAKMDAwMDAwMDM5MSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjQ2MQolJUVPRgo='
 
 /** @type {Record<string, string>} */
 export const DEMO_FILE_TEXT = {
