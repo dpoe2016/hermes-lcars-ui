@@ -1463,11 +1463,15 @@ function composer() {
   installComposerDismiss()
 
   const el = h('div', { class: 'composer' },
-    keypad,
     h('div', { class: 'composer__bar' },
-      h('div', { class: 'composer__field' },
-        h('div', { class: 'composer__atts', id: 'composer-atts' }),
-        ta,
+      // Field + keypad share one column so the keypad is exactly as wide as the
+      // input field (and both cap at the same width on a wide console).
+      h('div', { class: 'composer__main' },
+        keypad,
+        h('div', { class: 'composer__field' },
+          h('div', { class: 'composer__atts', id: 'composer-atts' }),
+          ta,
+        ),
       ),
       h('div', { class: 'composer__actions' },
         inputMenu,
