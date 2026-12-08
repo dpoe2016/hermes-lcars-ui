@@ -1006,29 +1006,33 @@ html, body {
 /* LCARS on-screen keypad (tablets) — a touch keypad drawn from LCARS
    primitives, for iOS/Android where the OS keyboard itself cannot be themed.
    Docked in the composer, toggled by the composer's "Keypad" control. */
-.keypad { display: none; flex-direction: column; gap: 6px; width: 100%; max-width: 780px; }
+.keypad { display: none; flex-direction: column; gap: 8px; width: 100%; }
 .keypad.on { display: flex; }
-.keypad__row { display: flex; gap: 6px; }
+.keypad__row { display: flex; gap: 8px; }
 .keypad__key {
-  flex: 1 1 0; min-width: 0; min-height: 46px;
+  flex: 1 1 0; min-width: 0; min-height: 48px;
   appearance: none; cursor: pointer;
   font-family: var(--font-display); font-weight: 600;
   font-size: 18px; letter-spacing: 0.05em;
-  color: var(--gold); background: var(--panel-2);
-  border: none; border-left: 4px solid var(--orange);
-  border-radius: 3px 12px 12px 3px; padding: 0 4px;
-  transition: filter 0.1s, background 0.1s, color 0.1s, transform 0.06s;
+  color: var(--gold); background: #191932;
+  border: 1px solid #34345a; border-left: 4px solid var(--orange);
+  border-radius: 5px 14px 14px 5px; padding: 0 6px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: filter 0.1s, background 0.1s, color 0.1s, border-color 0.1s, transform 0.06s, box-shadow 0.06s;
 }
-.keypad__key:hover { filter: brightness(1.25); }
-.keypad__key:active { transform: translateY(1px); background: var(--orange); color: var(--ink); }
+.keypad__key:hover { filter: brightness(1.3); }
+.keypad__key:active {
+  transform: translateY(1px); background: var(--orange); color: var(--ink);
+  border-color: var(--orange); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
 .keypad__key--fn { font-size: 13px; letter-spacing: 0.1em; color: var(--ice); border-left-color: var(--ice); }
 .keypad__key--accent { color: var(--lavender); border-left-color: var(--lavender); }
-.keypad__key.on { background: var(--gold); color: var(--ink); border-left-color: var(--gold); }
-.keypad__key--accent.on { background: var(--lavender); }
+.keypad__key.on { background: var(--gold); color: var(--ink); border-color: var(--gold); border-left-color: var(--gold); }
+.keypad__key--accent.on { background: var(--lavender); color: var(--ink); border-color: var(--lavender); }
 .keypad__key--w16 { flex-grow: 1.6; }
 .keypad__key--w2 { flex-grow: 2; }
 .keypad__key--w5 { flex-grow: 5; }
-.keypad__key--space { background: #17172e; color: var(--text-dim); letter-spacing: 0.28em; }
+.keypad__key--space { background: #14142a; color: var(--text-dim); letter-spacing: 0.28em; }
 .keypad__key--space:active { background: var(--orange); color: var(--ink); }
 #btn-keypad.on { background: var(--gold); color: var(--ink); border-color: var(--gold); }
 
