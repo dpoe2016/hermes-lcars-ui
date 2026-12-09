@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.3] - 2026-12-09
+
+### Fixed
+
+- Render resumed sessions and seed the telemetry meters (#71)
+
 ## [1.5.2] - 2026-12-09
 
 ### Added
@@ -248,7 +254,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.4.0...v1.5.0
