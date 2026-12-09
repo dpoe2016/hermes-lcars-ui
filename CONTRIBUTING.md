@@ -39,8 +39,8 @@ node scripts/screenshot.mjs http://127.0.0.1:4173/?demo=1 shot.png
   over JSDoc — it never compiles or bundles the code that ships.
 - **Match the LCARS idiom.** Use the tokens and classes in `public/styles/lcars.css`
   (colors, `.nav`, `.panel`, `.btn`, `.card`) rather than new ad-hoc styles.
-- **Keep the token server-side.** The bridge holds the dashboard session token;
-  never send it to the browser or bake it into the bundle.
+- **Keep the token server-side.** The bridge holds the Hermes gateway session
+  token; never send it to the browser or bake it into the bundle.
 - **Update the demo** (`public/js/demo.js`) when you add data-driven UI, so the
   public screenshots and `?demo=1` preview keep working offline.
 

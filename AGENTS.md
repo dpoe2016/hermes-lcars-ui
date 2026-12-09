@@ -9,8 +9,8 @@ packages, a framework, or a bundler. TypeScript is used only as a dev-time type 
 ## Commands
 
 ```bash
-npm start        # bridge, attach to an existing Hermes dashboard (:9119)
-npm run spawn    # bridge + auto-launch `hermes dashboard` (requires `hermes` on PATH)
+npm start        # bridge, attach to an existing Hermes gateway (:9119)
+npm run spawn    # bridge + auto-launch a headless `hermes serve` gateway (requires `hermes` on PATH)
 npm run dev      # same as start but disables static caching
 npm run check    # syntax-check every module + TypeScript check (JSDoc, no emit)
 npm test         # check + bridge smoke test (no Hermes/network needed)
@@ -171,7 +171,7 @@ its own; `--tls` is only the "no cert given, generate a self-signed one" switch.
   `.seg`, `.crumb`, `.filecell` for the established idiom.
 - When adding data-driven UI, also update `public/js/demo.js` so `?demo=1` and the
   README screenshots keep working offline.
-- Never expose the dashboard session token to the browser; it stays in the bridge.
+- Never expose the gateway session token to the browser; it stays in the bridge.
 - Node ≥ 18. `screenshot.mjs` needs Chrome; its lookup is macOS-centric, so on Linux set
   `CHROME_PATH`.
 - Run `npm test` (must pass) before opening a PR from the template. Commit messages are
