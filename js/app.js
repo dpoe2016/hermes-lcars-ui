@@ -3018,7 +3018,7 @@ function openConnect() {
   const existing = $('#connect-scrim')
   if (existing) existing.remove()
   const gwField = /** @type {HTMLInputElement} */(h('input', { id: 'cfg-gw', value: managed ? location.origin : cfg.gateway, disabled: managed }))
-  const tokField = /** @type {HTMLInputElement} */(h('input', { id: 'cfg-tok', type: 'password', value: managed ? '' : cfg.token, placeholder: managed ? '(handled by bridge)' : 'dashboard session token', disabled: managed }))
+  const tokField = /** @type {HTMLInputElement} */(h('input', { id: 'cfg-tok', type: 'password', value: managed ? '' : cfg.token, placeholder: managed ? '(handled by bridge)' : 'gateway session token', disabled: managed }))
 
   /** @type {Function} */
   let renderList = () => {}
