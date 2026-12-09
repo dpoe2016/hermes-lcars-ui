@@ -884,8 +884,14 @@ function copyBtn(text) {
   return h('button', { class: 'msgbtn', title: 'Copy', onclick: () => copy(text || '') }, 'Copy')
 }
 
-/** @type {HTMLAudioElement | null} */
+/** Currently playing speech segment; a new Speak (or a Stop) replaces it. @type {HTMLAudioElement | null} */
 let speakAudio = null
+/** Settles the segment currently playing early (a new Speak, or a Stop). @type {(() => void) | null} */
+let speakFinish = null
+/** Bumped by every new Speak run; a run whose id is stale abandons its remaining segments. */
+let speakRun = 0
+/** One error toast per Speak run, not one per failed segment. */
+let speakWarned = false
 
 /**
  * @param {string} [text]
@@ -895,24 +901,140 @@ function speakBtn(text) {
   return h('button', { class: 'msgbtn msgbtn--speak', title: 'Read aloud (Hermes TTS)', onclick: () => speakText(text || '') }, 'Speak')
 }
 
+/** Stop playback and invalidate the running Speak queue. */
+function stopSpeaking() {
+  speakRun++
+  const audio = speakAudio
+  const finish = speakFinish
+  speakAudio = null
+  speakFinish = null
+  if (audio) audio.pause()
+  if (finish) finish()
+}
+
 /**
+ * Cut reply text into speakable segments.
+ *
+ * Sentence-sized, not the whole reply: the free Edge voice has no chunked
+ * stream, so the gateway synthesizes every request whole — one long request
+ * delays the first tone by the length of the whole message and risks the
+ * gateway's 60 s per-chunk timeout, after which nothing is spoken at all.
+ * Fragments below MIN merge into their neighbour so abbreviations ("z. B.") do
+ * not each cost a request; anything above MAX wraps at a word boundary.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function speechSegments(text) {
+  const MIN = 24
+  const MAX = 400
+  const raw = String(text || '').split(/\n+/).flatMap(line => line.match(/[\s\S]*?(?:[.!?…]+(?=\s|$)|$)/g) || [])
+  /** @type {string[]} */
+  const merged = []
+  for (const piece of raw) {
+    const s = piece.trim()
+    if (!s) continue
+    const last = merged.length ? merged[merged.length - 1] : null
+    if (last !== null && (last.length < MIN || s.length < MIN)) merged[merged.length - 1] = `${last} ${s}`
+    else merged.push(s)
+  }
+  /** @type {string[]} */
+  const out = []
+  for (const seg of merged) {
+    let rest = seg
+    while (rest.length > MAX) {
+      const cut = rest.lastIndexOf(' ', MAX)
+      const at = cut > MAX / 2 ? cut : MAX
+      out.push(rest.slice(0, at).trim())
+      rest = rest.slice(at).trim()
+    }
+    if (rest) out.push(rest)
+  }
+  return out
+}
+
+/**
+ * Synthesize one segment. Never rejects: a failed segment is skipped so the
+ * rest of the reply still speaks, with a single toast per run.
+ * @param {string} segment
+ * @param {number} run
+ * @returns {Promise<string | null>} audio data URL, or null
+ */
+async function synthesizeSpeech(segment, run) {
+  try {
+    const res = await api('/api/audio/speak', { method: 'POST', body: JSON.stringify({ text: segment }) })
+    const url = res && res.data_url
+    if (!url) throw new Error('Speech synthesis returned no audio')
+    return url
+  } catch (e) {
+    if (run === speakRun && !speakWarned) { speakWarned = true; toast(`Speak failed: ${errMsg(e)}`, 'err') }
+    return null
+  }
+}
+
+/**
+ * Play one synthesized segment; resolves when it ends, fails or is stopped.
+ * The cap keeps a stream that never fires `ended` from wedging the queue.
+ * @param {string} url
+ * @param {number} run
+ * @returns {Promise<void>}
+ */
+function playSpeechSegment(url, run) {
+  return new Promise(resolve => {
+    const audio = new Audio(url)
+    let guard = 0
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(guard)
+      if (speakAudio === audio) speakAudio = null
+      if (speakFinish === done) speakFinish = null
+      resolve()
+    }
+    speakAudio = audio
+    speakFinish = done
+    guard = window.setTimeout(done, 60000)
+    audio.onended = done
+    audio.onerror = done
+    audio.play().catch(() => {
+      done()
+      if (run === speakRun) toast('Could not play audio', 'err')
+    })
+  })
+}
+
+/**
+ * Read a reply aloud, segment by segment.
+ *
+ * The gateway synthesizes one request at a time and the free Edge voice cannot
+ * stream, so asking it for the whole reply leaves the console silent until the
+ * entire message is rendered — measured 26 s for 187 characters and 2-3 minutes
+ * (then a hard failure) around 1000. Sentence-sized segments put the first tone
+ * on the speaker after the first sentence; the next segment is requested while
+ * the current one plays, so they join without a gap.
  * @param {string} text
  */
 async function speakText(text) {
   const t = String(text || '').trim()
   if (!t) return
   if (demo) { toast('Speak is unavailable in demo mode'); return }
-  try {
-    if (speakAudio) { speakAudio.pause(); speakAudio = null }
-    // Clean the markdown-ish text down to something TTS reads well.
-    const plain = t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_`#>]/g, '').slice(0, 8000)
-    const res = await api('/api/audio/speak', { method: 'POST', body: JSON.stringify({ text: plain }) })
-    const url = res && res.data_url
-    if (!url) { toast('Speech synthesis returned no audio', 'err'); return }
-    speakAudio = new Audio(url)
-    speakAudio.play().catch(() => toast('Could not play audio', 'err'))
-  } catch (e) {
-    toast(`Speak failed: ${errMsg(e)}`, 'err')
+  stopSpeaking()
+  const run = speakRun
+  speakWarned = false
+  // Clean the markdown-ish text down to something TTS reads well.
+  const plain = t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_`#>]/g, '').slice(0, 8000)
+  const segments = speechSegments(plain)
+  if (!segments.length) return
+  /** @type {Promise<string | null>} */
+  let ahead = synthesizeSpeech(segments[0], run)
+  for (let i = 0; i < segments.length; i++) {
+    const current = ahead
+    ahead = i + 1 < segments.length ? synthesizeSpeech(segments[i + 1], run) : Promise.resolve(null)
+    const url = await current
+    if (run !== speakRun) return
+    if (!url) continue
+    await playSpeechSegment(url, run)
+    if (run !== speakRun) return
   }
 }
 
