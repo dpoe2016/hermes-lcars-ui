@@ -358,7 +358,9 @@ async function onConnected() {
 
 async function resyncSession() {
   try {
-    const res = await gw.request('session.resume', { session_id: state.storedId, inline_images: false }, 60_000)
+    // `session.resume` takes a closed key set on the canonical gateway; an unknown
+    // field (e.g. the legacy `inline_images`) is refused with `invalid_params`.
+    const res = await gw.request('session.resume', { session_id: state.storedId }, 60_000)
     state.sessionId = res.session_id
     state.storedId = res.resumed || state.storedId
     if (res.info) state.info = res.info
@@ -955,7 +957,8 @@ async function refreshSessions() {
 async function resumeSession(id) {
   try {
     toast('Opening session…')
-    const res = await gw.request('session.resume', { session_id: id, inline_images: false }, 60_000)
+    // Closed key set (see resyncSession): send only `session_id`.
+    const res = await gw.request('session.resume', { session_id: id }, 60_000)
     state.sessionId = res.session_id
     state.storedId = res.resumed || id
     state.info = res.info || null
