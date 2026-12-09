@@ -7,7 +7,7 @@ import {
   $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
 
-const VER = 'v1.5.4'
+const VER = 'v1.5.5'
 const MAX_ATTACH_BYTES = 64 * 1024 * 1024
 const ATTACH_TIMEOUT = 120_000
 
