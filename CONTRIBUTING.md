@@ -7,6 +7,9 @@ Thanks for your interest in improving the LCARS interface for the Hermes agent!
 - **Bug reports** — open an issue with steps to reproduce, your OS, Node version,
   and (if relevant) the Hermes gateway version from `/api/status`.
 - **Feature ideas** — describe the operator problem, not just the UI change.
+- **Questions & discussion** — ask in [GitHub Discussions](https://github.com/dpoe2016/hermes-lcars-ui/discussions)
+  (Q&A for help, Ideas for brainstorming, Show and tell for setups). Not sure if
+  something is a bug? Discuss it first — issues are for actionable bugs and features.
 - **Pull requests** — small, focused changes are easiest to review.
 
 ## Development

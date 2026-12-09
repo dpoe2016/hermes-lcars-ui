@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions & ideas
+    url: https://github.com/dpoe2016/hermes-lcars-ui/discussions
+    about: Ask questions, share setups, and discuss ideas in GitHub Discussions.
   - name: Security report
     url: https://github.com/dpoe2016/hermes-lcars-ui/security/advisories/new
     about: Please report vulnerabilities privately (see SECURITY.md).
