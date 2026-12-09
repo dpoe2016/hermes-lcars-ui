@@ -357,14 +357,15 @@ async function onConnected() {
 }
 
 async function resyncSession() {
+  const stored = state.storedId
+  if (!stored) return
   try {
-    // `session.resume` takes a closed key set on the canonical gateway; an unknown
-    // field (e.g. the legacy `inline_images`) is refused with `invalid_params`.
-    const res = await gw.request('session.resume', { session_id: state.storedId }, 60_000)
+    const res = await resumeOn(stored)
     state.sessionId = res.session_id
-    state.storedId = res.resumed || state.storedId
+    state.storedId = res.stored_session_id || res.resumed || state.storedId
     if (res.info) state.info = res.info
-    hydrateTranscript(res.messages || [])
+    hydrateTranscript(res.display_messages || res.messages || [])
+    applyUsage(res.info)
     if (state.view === 'comms') { renderTranscript(); renderToolActivity(); paintSessionChrome(); scrollTranscript() }
   } catch { /* keep the current transcript if the channel is gone */ }
 }
@@ -952,17 +953,44 @@ async function refreshSessions() {
 }
 
 /**
+ * `session.resume` with the display projection, which returns renderer-ready rows
+ * (`text` plus tool `args`/`context`). A gateway that does not accept the
+ * projection param (older builds refuse unknown keys with `invalid_params`) falls
+ * back to the minimal closed key set; hydration then reads the raw `content`.
+ * @param {string} id
+ */
+async function resumeOn(id) {
+  try {
+    return await gw.request('session.resume', { session_id: id, display_projection: true }, 60_000)
+  } catch (e) {
+    if (!/invalid[_ ]?params/i.test(errMsg(e))) throw e
+    return await gw.request('session.resume', { session_id: id }, 60_000)
+  }
+}
+
+/**
+ * Seed (or clear) the telemetry meters from a resume's `info.usage`, so an opened
+ * session shows its own counters instead of a stale or blank meter set.
+ * @param {any} info
+ */
+function applyUsage(info) {
+  const usage = info && info.usage
+  state.usage = usage && typeof usage === 'object' ? { usage } : null
+  renderMeters()
+}
+
+/**
  * @param {string} id
  */
 async function resumeSession(id) {
   try {
     toast('Opening session…')
-    // Closed key set (see resyncSession): send only `session_id`.
-    const res = await gw.request('session.resume', { session_id: id }, 60_000)
+    const res = await resumeOn(id)
     state.sessionId = res.session_id
-    state.storedId = res.resumed || id
+    state.storedId = res.stored_session_id || res.resumed || id
     state.info = res.info || null
-    hydrateTranscript(res.messages || [])
+    hydrateTranscript(res.display_messages || res.messages || [])
+    applyUsage(res.info)
     setView('comms')
     paintSessionChrome()
     scrollTranscript()
@@ -996,11 +1024,15 @@ function hydrateTranscript(messages) {
   state.messages = []
   state.tools = new Map()
   for (const m of messages) {
-    if (m.role === 'user') state.messages.push({ role: 'user', text: m.text, ts: m.timestamp })
+    // The canonical `messages` rows keep the text in `content`; the display
+    // projection (`display_messages`) exposes it as `text` (plus tool args).
+    const text = typeof m.text === 'string' ? m.text : (typeof m.content === 'string' ? m.content : '')
+    if (m.role === 'user') state.messages.push({ role: 'user', text, ts: m.timestamp })
     else if (m.role === 'assistant') {
-      if ((m.text && m.text.trim()) || m.reasoning) state.messages.push({ role: 'assistant', text: m.text || '', reasoning: m.reasoning || m.reasoning_content || '', ts: m.timestamp })
+      if ((text && text.trim()) || m.reasoning || m.reasoning_content) state.messages.push({ role: 'assistant', text, reasoning: m.reasoning || m.reasoning_content || '', ts: m.timestamp })
     } else if (m.role === 'tool') {
-      state.tools.set(m.tool_call_id, { id: m.tool_call_id, name: m.name, context: m.context, args: m.args, status: 'done', ts: m.timestamp })
+      const id = m.tool_call_id || m._tool_call_uid
+      state.tools.set(id, { id, name: m.name || m.tool_name, context: m.context, args: m.args, status: 'done', ts: m.timestamp })
     }
   }
   // Arm the replay guard on the last hydrated assistant message: a gateway that
