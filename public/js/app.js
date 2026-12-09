@@ -1108,7 +1108,10 @@ function paintModel() {
 // ── sessions ────────────────────────────────────────────────────────────────
 async function refreshSessions() {
   try {
-    const res = await gw.request('session.list', { limit: 60 })
+    // The gateway defaults `session.list` to its *live* authority feed (only the
+    // sessions currently held in memory — a handful). The Log archive wants the
+    // full stored history, which the gateway serves only for `scope: 'stored'`.
+    const res = await gw.request('session.list', { limit: 60, scope: 'stored' })
     state.sessions = res.sessions || []
     if (state.view === 'sessions') renderView()
   } catch (e) { /* transient */ }
