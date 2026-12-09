@@ -107,7 +107,10 @@ them and must be told to proceed.
 
 - `server/bridge.mjs` — dependency-free static server + proxy. Serves `public/`, proxies
   REST `/api/*` (adds `X-Hermes-Session-Token`) and tunnels the `/api/ws` WebSocket
-  (appends `?token=`). The browser **never sees the token**. It also injects
+  (appends `?token=`). It talks to the gateway's native HTTP/WS API directly — a
+  headless `hermes serve`, never the dashboard UI (`--spawn` launches one; an ungated
+  loopback gateway's token is auto-discovered). The browser **never sees the token**. It
+  also injects
   `window.__HERMES_UI__` into served HTML via `injectBootstrap` in `server/bridge.mjs`,
   which `public/js/app.js` reads to decide bridge ("managed") vs direct mode.
 - `public/js/app.js` — all views/state/event handling (single large file).
@@ -126,6 +129,30 @@ them and must be told to proceed.
 
 The WS tunnel rewrites `Host`/`Origin` to the backend authority (its DNS-rebinding guard
 requires Origin to match Host) and appends `?token=` for the loopback upgrade gate.
+
+## Gateway protocol (`/api/ws`)
+
+The console speaks the canonical `tui_gateway` JSON-RPC 2.0 protocol. Three rules the
+session verbs enforce — each has bitten this UI before, so don't regress them:
+
+- **Closed key set.** `session.resume` (and the other canonical session verbs) validate
+  their params against a closed schema; an undeclared key is refused with
+  `4001 invalid_params` *before* the handler runs — a backend never silently ignores an
+  extra field. Send only declared parameters. `session.resume` takes `session_id`
+  (plus optional `title`, `latest`, `workspace`, `source`, `editor`, `api_key`,
+  `defer_history`, `omit_messages`, `cols`, `display_projection`, `profile`); the legacy
+  `inline_images: false` is **not** accepted and breaks reopening a stored session. When
+  a param may be missing on an older gateway, retry with the minimal set
+  (`resumeOn()` in `app.js`) instead of assuming it is ignored.
+- **Renderer rows need `display_projection`.** A plain `session.resume` returns raw rows
+  whose text is in `content` (tools in `tool_name`). Ask `display_projection: true` to
+  also get `display_messages`: renderer-ready rows carrying `text`, `reasoning`, and tool
+  `name`/`context`/`args`/`tool_call_id`. `hydrateTranscript()` prefers
+  `display_messages` and falls back to `content`/`tool_name`.
+- **Telemetry comes from `info.usage`.** A resume reply's `info.usage` holds the opened
+  session's counters (`input`/`output`/`calls`/`context_used`/`context_max`, …);
+  `applyUsage()` seeds the meters from it (both `resumeSession` and `resyncSession`).
+  Live ticks arrive as the `session.usage` event and in `message.complete`.
 
 ## Security headers & self-hosted fonts
 

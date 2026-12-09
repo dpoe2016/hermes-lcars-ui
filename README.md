@@ -160,6 +160,13 @@ used for liveness; the client reconnects with exponential backoff.
 Key methods used: `session.list`, `session.create`, `session.resume`,
 `session.interrupt`, `prompt.submit`, `model.options`.
 
+The canonical session verbs validate against a **closed** key set: an undeclared
+parameter is refused with `invalid_params` rather than ignored, so the UI sends only
+declared fields. Reopening a session asks for the gateway's display projection
+(`session.resume` + `display_projection: true`) to receive renderer-ready rows
+(`text`, plus tool `args`/`context`; the hydrator falls back to the raw `content`
+shape), and seeds the telemetry meters from the reply's `info.usage`.
+
 ## Security
 
 - The Hermes gateway session token stays **server-side** (bridge mode).
