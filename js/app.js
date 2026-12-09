@@ -989,6 +989,10 @@ async function resumeSession(id) {
     state.sessionId = res.session_id
     state.storedId = res.stored_session_id || res.resumed || id
     state.info = res.info || null
+    // The Telemetry column is per-channel: clear the previous channel's feed,
+    // meters and tool activity before hydrating this channel's own rows (so the
+    // resumed channel's tool cards, rebuilt below, are kept).
+    resetTelemetry()
     hydrateTranscript(res.display_messages || res.messages || [])
     applyUsage(res.info)
     setView('comms')
@@ -1006,8 +1010,9 @@ async function newSession() {
     state.storedId = res.stored_session_id || res.session_id
     state.info = res.info || null
     state.messages = []
-    state.tools = new Map()
-    state.usage = null
+    // A fresh channel starts with an empty Telemetry column — nothing from the
+    // previous channel (feed, meters, used tools) may carry over.
+    resetTelemetry()
     setView('comms')
     paintSessionChrome()
     scrollTranscript()
@@ -1941,6 +1946,25 @@ function meter(label, value, pct, accent = '') {
 }
 
 /**
+ * Clear the Telemetry column at a channel boundary. The live feed, the meters,
+ * the tool activity (used tools) and the amber tool lamp all describe ONE
+ * channel, so starting or opening a channel must not carry the previous one's
+ * telemetry over. Repaints the panels where they are on screen, so the reset is
+ * visible at once (a following setView('comms') re-renders them regardless).
+ */
+function resetTelemetry() {
+  state.feed = []
+  state.reasoningLive = null
+  state.usage = null
+  state.tools = new Map()
+  state.toolCount = 0
+  $('#lamp-tools')?.classList.remove('on', 'amber')
+  renderFeed()
+  renderMeters()
+  renderToolActivity()
+}
+
+/**
  * @param {HTMLElement} main
  */
 function renderSessions(main) {
@@ -2073,7 +2097,8 @@ async function performDeleteSession(s) {
     // Deleting the open channel: close it first so the backend stops refusing.
     if (state.storedId && s.id === state.storedId) {
       try { await gw.request('session.close', { session_id: state.sessionId }) } catch { /* not live */ }
-      state.sessionId = null; state.storedId = null; state.messages = []; state.tools = new Map(); state.info = null
+      state.sessionId = null; state.storedId = null; state.messages = []; state.info = null
+      resetTelemetry()
     }
     await gw.request('session.delete', { session_id: s.id })
     toast('Session deleted', 'ok')
