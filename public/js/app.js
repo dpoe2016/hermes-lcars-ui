@@ -4,7 +4,7 @@ import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG, DEMO_PDF }
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
 import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=8'
 import {
-  $, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
+  $, $$, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
 
 const VER = 'v1.5.5'
@@ -892,13 +892,47 @@ let speakFinish = null
 let speakRun = 0
 /** One error toast per Speak run, not one per failed segment. */
 let speakWarned = false
+/**
+ * The reply text currently being read aloud, or null. Bumped/cleared by every
+ * Speak run and Stop; drives the Speak↔Stop toggle on the message buttons.
+ * Keyed by the message's own text so the state survives a transcript re-render.
+ * @type {string | null}
+ */
+let speakActiveKey = null
 
 /**
  * @param {string} [text]
  * @returns {HTMLElement}
  */
 function speakBtn(text) {
-  return h('button', { class: 'msgbtn msgbtn--speak', title: 'Read aloud (Hermes TTS)', onclick: () => speakText(text || '') }, 'Speak')
+  const key = String(text || '').trim()
+  const active = speakActiveKey !== null && speakActiveKey === key
+  return h('button', {
+    class: `msgbtn msgbtn--speak${active ? ' is-speaking' : ''}`,
+    title: active ? 'Stop reading' : 'Read aloud (Hermes TTS)',
+    dataset: { speakKey: key },
+    onclick: () => toggleSpeak(key),
+  }, active ? 'Stop' : 'Speak')
+}
+
+/**
+ * Speak a reply, or stop it if that same reply is already being read aloud.
+ * @param {string} [text]
+ */
+function toggleSpeak(text) {
+  const key = String(text || '').trim()
+  if (speakActiveKey !== null && speakActiveKey === key) { stopSpeaking(); return }
+  speakText(key)
+}
+
+/** Repaint every Speak button to match the current playing/stopped state. */
+function refreshSpeakButtons() {
+  for (const btn of $$('.msgbtn--speak')) {
+    const active = speakActiveKey !== null && btn.dataset.speakKey === speakActiveKey
+    btn.classList.toggle('is-speaking', active)
+    btn.textContent = active ? 'Stop' : 'Speak'
+    btn.title = active ? 'Stop reading' : 'Read aloud (Hermes TTS)'
+  }
 }
 
 /** Stop playback and invalidate the running Speak queue. */
@@ -910,6 +944,8 @@ function stopSpeaking() {
   speakFinish = null
   if (audio) audio.pause()
   if (finish) finish()
+  speakActiveKey = null
+  refreshSpeakButtons()
 }
 
 /**
@@ -1025,6 +1061,8 @@ async function speakText(text) {
   const plain = t.replace(/```[\s\S]*?```/g, ' code block ').replace(/[*_`#>]/g, '').slice(0, 8000)
   const segments = speechSegments(plain)
   if (!segments.length) return
+  speakActiveKey = t
+  refreshSpeakButtons()
   /** @type {Promise<string | null>} */
   let ahead = synthesizeSpeech(segments[0], run)
   for (let i = 0; i < segments.length; i++) {
@@ -1036,6 +1074,8 @@ async function speakText(text) {
     await playSpeechSegment(url, run)
     if (run !== speakRun) return
   }
+  // Finished naturally (not stopped/replaced by a newer run): relight as Speak.
+  if (run === speakRun) { speakActiveKey = null; refreshSpeakButtons() }
 }
 
 /**

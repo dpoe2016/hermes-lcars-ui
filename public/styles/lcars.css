@@ -363,6 +363,9 @@ html, body {
 .msgbtn:hover { filter: brightness(1.18); }
 .msgbtn:active { transform: translateY(1px); }
 .msgbtn--speak { background: var(--lavender); }
+/* A reply mid-read: the same button flips to Stop and pulses until the queue ends. */
+.msgbtn--speak.is-speaking { background: var(--gold); animation: msgbtn-speak-pulse 1.3s ease-in-out infinite; }
+@keyframes msgbtn-speak-pulse { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.35); } }
 .msg__btns { display: inline-flex; gap: 6px; margin-left: auto; align-items: center; }
 
 /* ── Chat transcript ───────────────────────────────────────────────────── */
