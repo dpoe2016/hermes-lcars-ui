@@ -1108,11 +1108,22 @@ function paintModel() {
 // ── sessions ────────────────────────────────────────────────────────────────
 async function refreshSessions() {
   try {
-    // The gateway defaults `session.list` to its *live* authority feed (only the
-    // sessions currently held in memory — a handful). The Log archive wants the
-    // full stored history, which the gateway serves only for `scope: 'stored'`.
-    const res = await gw.request('session.list', { limit: 60, scope: 'stored' })
-    state.sessions = res.sessions || []
+    // The gateway serves TWO disjoint feeds for `session.list`:
+    //   - default (`scope: 'live'`): the sessions currently open — the newest,
+    //     still-running ones (the current chat included);
+    //   - `scope: 'stored'`: the finished archive.
+    // Neither alone is the log archive: live-only showed a handful, stored-only
+    // dropped every session still in progress. Fetch both and merge (dedupe by
+    // id), newest first — the card shows `started_at`, so sort on it.
+    const [live, stored] = await Promise.all([
+      gw.request('session.list', { limit: 60 }).catch(() => ({ sessions: [] })),
+      gw.request('session.list', { limit: 60, scope: 'stored' }).catch(() => ({ sessions: [] })),
+    ])
+    const byId = new Map()
+    for (const s of [...(live.sessions || []), ...(stored.sessions || [])]) {
+      if (s && s.id && !byId.has(s.id)) byId.set(s.id, s)
+    }
+    state.sessions = [...byId.values()].sort((a, b) => (b.started_at || 0) - (a.started_at || 0))
     if (state.view === 'sessions') renderView()
   } catch (e) { /* transient */ }
 }
@@ -2134,7 +2145,7 @@ function resetTelemetry() {
  */
 function renderSessions(main) {
   main.append(
-    strap('Sessions', `${state.sessions.length} stored logs`,
+    strap('Sessions', `${state.sessions.length} logs`,
       h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
       h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshSessions }, 'Refresh'),
     ),
