@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.4] - 2026-12-09
+
+### Changed
+
+- Document the canonical gateway protocol rules (#73)
+
+### Fixed
+
+- Clear the telemetry column when starting a new channel (#74)
+
 ## [1.5.3] - 2026-12-09
 
 ### Fixed
@@ -254,7 +264,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.4...HEAD
+[1.5.4]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.0...v1.5.1
