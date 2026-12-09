@@ -5,17 +5,20 @@
  * A dependency-free static server + gateway proxy for the LCARS interface.
  *
  * The browser talks to this process on one origin and never sees a credential.
- * The bridge holds the Hermes dashboard session token and:
+ * The bridge holds the Hermes gateway session token and:
  *   - serves the static SPA from ../public
- *   - proxies REST under /api/* to the Hermes backend (X-Hermes-Session-Token)
+ *   - proxies REST under /api/* to the Hermes gateway (X-Hermes-Session-Token)
  *   - tunnels the /api/ws JSON-RPC WebSocket (appends ?token=)
+ *
+ * It speaks the gateway's native HTTP/WS API directly — it needs no Hermes
+ * dashboard UI in the loop.
  *
  * Usage:
  *   node server/bridge.mjs [--port 4173] [--host 127.0.0.1]
  *                          [--backend http://127.0.0.1:9119]
- *                          [--token <dashboard-session-token>]
+ *                          [--token <gateway-session-token>]
  *                          [--access-code <code>]  # shared gate for non-loopback binds
- *                          [--spawn]   # start `hermes dashboard` if none is reachable
+ *                          [--spawn]   # start a headless `hermes serve` gateway if none is reachable
  *                          [--open]    # open the browser
  *                          [--tls]     # serve over HTTPS (auto self-signed cert)
  *                          [--tls-cert <path> --tls-key <path>]
@@ -290,10 +293,13 @@ let child = null
 function spawnBackend() {
   if (!TOKEN) TOKEN = crypto.randomBytes(24).toString('base64url')
   const bPort = backendUrl.port || '9119'
-  log(`starting Hermes dashboard on ${C.dim(`127.0.0.1:${bPort}`)}`)
+  // `hermes serve` is the gateway's headless backend (the same JSON-RPC/WS
+  // surface the dashboard mounts, minus its browser UI and asset build). No
+  // dashboard process sits between the bridge and the agent.
+  log(`starting Hermes gateway on ${C.dim(`127.0.0.1:${bPort}`)}`)
   child = spawn(
     'hermes',
-    ['dashboard', '--skip-build', '--no-open', '--port', String(bPort)],
+    ['serve', '--no-open', '--port', String(bPort)],
     { env: { ...process.env, HERMES_DASHBOARD_SESSION_TOKEN: TOKEN }, stdio: ['ignore', 'pipe', 'pipe'] },
   )
   child.stdout?.on('data', (d) => process.stdout.write(C.dim('[hermes] ') + d))
@@ -316,7 +322,7 @@ function backendReachable() {
   })
 }
 
-// Probe /api/status to learn whether a dashboard is there and whether it is
+// Probe /api/status to learn whether a gateway is there and whether it is
 // auth-gated (a non-loopback bind installs the sign-in gate, which refuses the
 // bridge's session token on the WebSocket upgrade).
 function probeBackend() {
@@ -335,6 +341,33 @@ function probeBackend() {
     )
     req.on('error', () => resolve({ reachable: false, authRequired: false }))
     req.on('timeout', () => { req.destroy(); resolve({ reachable: false, authRequired: false }) })
+    req.end()
+  })
+}
+
+// Attaching to an already-running gateway with no --token: an ungated headless
+// `hermes serve` publishes its token on `GET /` (the same handshake Hermes
+// Desktop uses for its /api/ws credential). Read it there so the bridge needs no
+// hand-fed secret; a gated backend withholds it and the caller keeps its notice.
+function discoverToken() {
+  return new Promise((resolve) => {
+    const req = (backendIsTls ? https : http).request(
+      { host: backendHost, port: backendPort, path: '/', method: 'GET', timeout: 1500 },
+      (res) => {
+        if ((res.statusCode || 0) >= 400) { res.resume(); return resolve('') }
+        let body = ''
+        res.on('data', (d) => {
+          body += d
+          if (body.length > 64 * 1024) { req.destroy(); resolve('') }
+        })
+        res.on('end', () => {
+          const m = body.match(/__HERMES_SESSION_TOKEN__\s*=\s*"([^"]+)"/)
+          resolve(m ? m[1] : '')
+        })
+      },
+    )
+    req.on('error', () => resolve(''))
+    req.on('timeout', () => { req.destroy(); resolve('') })
     req.end()
   })
 }
@@ -706,13 +739,19 @@ async function main() {
     const probe = await probeBackend()
     if (probe.reachable && probe.authRequired) {
       log(C.red(`backend at ${backendOrigin} is auth-gated; the bridge cannot attach without a credential`))
-      log(C.dim('  run with --spawn to launch a loopback instance, or bind the dashboard to 127.0.0.1'))
+      log(C.dim('  run with --spawn to launch a headless loopback gateway, or pass --token'))
+    } else if (probe.reachable) {
+      const discovered = await discoverToken()
+      if (discovered) {
+        TOKEN = discovered
+        log(C.dim('using the session token the gateway publishes for local clients'))
+      }
     }
   }
   const ok = await waitForBackend(SPAWN ? 45000 : 2500)
   if (!ok) {
-    log(C.red(`no Hermes backend reachable at ${backendOrigin}`))
-    log(C.dim('  start one with:  hermes dashboard --skip-build --no-open --port 9119'))
+    log(C.red(`no Hermes gateway reachable at ${backendOrigin}`))
+    log(C.dim('  start one with:  hermes serve --no-open --port 9119'))
     log(C.dim('  or run:          npm run spawn'))
   } else {
     log(`backend ${C.green('online')} ${C.dim(backendOrigin)}${TOKEN ? '' : C.dim(' (no token configured)')}`)

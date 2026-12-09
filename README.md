@@ -106,17 +106,17 @@ bundles the running code.
 ```
 
 The browser talks to the bridge on a single origin and **never sees a credential**.
-The bridge holds the dashboard session token and injects it into the REST header and
+The bridge holds the Hermes gateway session token and injects it into the REST header and
 the WebSocket query string — keeping the token out of the page, history and devtools.
 
 ## Quick start
 
 ```bash
-# 1. Start everything: the bridge auto-launches a Hermes dashboard if needed.
+# 1. Start everything: the bridge auto-launches a headless Hermes gateway if needed.
 npm run spawn
 #    → LCARS interface at http://127.0.0.1:4173
 
-# — or — attach to an already-running Hermes dashboard (default :9119):
+# — or — attach to an already-running Hermes gateway (default :9119):
 npm start
 # — or — attach to a specific backend / port:
 node server/bridge.mjs --backend http://127.0.0.1:9119 --token <session-token> --port 4173 --open
@@ -140,14 +140,15 @@ npm start
 | `--port` | `HERMES_UI_PORT` | `4173` | Port the LCARS interface listens on |
 | `--host` | `HERMES_UI_HOST` | `127.0.0.1` | Bind host |
 | `--backend` | `HERMES_BACKEND_URL` | `http://127.0.0.1:9119` | Hermes gateway base URL |
-| `--token` | `HERMES_SESSION_TOKEN` | — | Dashboard session token (bridge-held) |
+| `--token` | `HERMES_SESSION_TOKEN` | — | Hermes gateway session token (bridge-held) |
 | `--access-code` | `HERMES_UI_ACCESS_CODE` | generated on non-loopback binds | Shared access code gating the interface (HTTP Basic + cookie) |
-| `--spawn` | `HERMES_UI_SPAWN=1` | off | Launch `hermes dashboard` if none is reachable |
+| `--spawn` | `HERMES_UI_SPAWN=1` | off | Launch a headless `hermes serve` gateway if none is reachable |
 | `--open` | — | off | Open the browser |
 | `--dev` | — | off | Disable static caching |
 
-> With `--spawn`, a random token is generated and passed to the spawned dashboard,
-> so nothing needs to be configured by hand.
+> With `--spawn`, a random token is generated and passed to the spawned gateway,
+> so nothing needs to be configured by hand. When attaching instead, an ungated
+> loopback gateway's token is discovered automatically.
 
 ## Protocol
 
@@ -161,7 +162,7 @@ Key methods used: `session.list`, `session.create`, `session.resume`,
 
 ## Security
 
-- The dashboard session token stays **server-side** (bridge mode).
+- The Hermes gateway session token stays **server-side** (bridge mode).
 - Every bridge response carries a hardening header set: a nonce-based
   `Content-Security-Policy` (inline scripts are nonced per response),
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,

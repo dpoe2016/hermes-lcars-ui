@@ -19,8 +19,8 @@ We aim to acknowledge reports within a few days.
 This project is a **local operator interface** for a Hermes agent gateway.
 
 - The browser talks to the **bridge** (`server/bridge.mjs`) on a single origin
-  and is never given a credential. The bridge holds the dashboard session token
-  and injects it into the REST header (`X-Hermes-Session-Token`) and the
+  and is never given a credential. The bridge holds the Hermes gateway session
+  token and injects it into the REST header (`X-Hermes-Session-Token`) and the
   WebSocket query string (`?token=`).
 - The bridge binds to `127.0.0.1` by default. Binding it to a public interface
   (`--host 0.0.0.0`) **requires** a shared `--access-code` (`HERMES_UI_ACCESS_CODE`):
@@ -38,7 +38,7 @@ This project is a **local operator interface** for a Hermes agent gateway.
   TLS-terminating proxy in front). Fonts are self-hosted, so the console talks to
   no third-party origin.
 - In `--spawn` mode a random session token is generated per run and passed to the
-  spawned `hermes dashboard`; it is never written to the page.
+  spawned headless `hermes serve` gateway; it is never written to the page.
 
 If you find a way to leak the token, escape the `/api` proxy boundary, or reach
 the interface from off-host by default, that is a security issue — please report
