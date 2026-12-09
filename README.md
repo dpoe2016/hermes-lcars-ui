@@ -226,7 +226,8 @@ app-types.d.ts        SPA state / backend payload shapes (dev only)
 ## Contributing
 
 Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md).
+[Code of Conduct](CODE_OF_CONDUCT.md). Questions, ideas and setups live in
+[GitHub Discussions](https://github.com/dpoe2016/hermes-lcars-ui/discussions).
 
 ## License
 
