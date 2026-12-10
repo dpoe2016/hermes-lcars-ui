@@ -36,6 +36,7 @@
   --ink: #05050c;
 
   --rail-w: 190px;
+  --head-bar-h: 16px;
   --gap: 10px;
   --radius: 22px;
 
@@ -122,11 +123,13 @@ html, body {
 }
 
 /* Left gold elbow over the rail width — the original LCARS corner block,
-   deliberately unchanged: 26px top-left rounding, 24px inner notch. */
+   24px inner notch, plus the header's gold continuation bar. The top-left
+   rounding equals the bar height, so the curve ends exactly at the bar's
+   lower edge and the block below stays a straight vertical edge. */
 .head__elbow {
   width: var(--rail-w);
   background: var(--orange);
-  border-radius: 26px 0 0 0;
+  border-radius: var(--head-bar-h) 0 0 0;
   position: relative;
   flex: none;
 }
@@ -149,7 +152,7 @@ html, body {
   gap: 6px;
 }
 .head__bar {
-  height: 16px;
+  height: var(--head-bar-h);
   flex: none;
   background: var(--orange);
   border-radius: 0 26px 0 0;
@@ -828,7 +831,7 @@ html, body {
   }
   .head { gap: 5px; }
   .head__elbow { display: none; }
-  .head__bar { height: 10px; border-radius: 10px 10px 0 0; margin-left: 0; }
+  .head__bar { --head-bar-h: 10px; border-radius: 10px 10px 0 0; margin-left: 0; }
   .head__frame { border-radius: 8px 18px 8px 8px; gap: 10px; padding: 0 12px; }
   .brand__name { font-size: 24px; }
   .head__clock { font-size: 12px; }
