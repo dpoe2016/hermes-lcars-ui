@@ -114,19 +114,48 @@ html, body {
 .head {
   grid-area: head;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
   padding-left: 0;
   min-width: 0;
 }
 
-/* Slim gold bar running the full header width (replaced the left elbow block). */
+/* Left gold elbow over the rail width — the original LCARS corner block,
+   deliberately unchanged: 26px top-left rounding, 24px inner notch. */
+.head__elbow {
+  width: var(--rail-w);
+  background: var(--orange);
+  border-radius: 26px 0 0 0;
+  position: relative;
+  flex: none;
+}
+.head__elbow::after {
+  content: '';
+  position: absolute;
+  right: 0; bottom: 0;
+  width: 24px; height: 24px;
+  background: var(--lcars-black);
+  border-top-left-radius: 24px;
+}
+
+/* Everything right of the elbow: the gold bar continuing from the elbow's
+   top-right corner out to the right edge, then the dark readout frame. */
+.head__rest {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .head__bar {
   height: 16px;
   flex: none;
   background: var(--orange);
-  border-radius: 26px 26px 0 0;
+  border-radius: 0 26px 0 0;
+  /* Pulled left over the header gap so the bar grows seamlessly out of the
+     elbow instead of starting after a black seam. */
+  margin-left: -8px;
 }
 .head__frame {
   flex: 1 1 auto;
@@ -780,6 +809,7 @@ html, body {
 
 /* Small tablets and below: shrink the brand to reclaim header width. */
 @media (max-width: 980px) {
+  .head__elbow { width: 88px; }
   .brand__name { font-size: 28px; }
   .brand__sub { letter-spacing: 0.3em; }
 }
@@ -797,7 +827,8 @@ html, body {
     gap: 8px;
   }
   .head { gap: 5px; }
-  .head__bar { height: 10px; border-radius: 10px 10px 0 0; }
+  .head__elbow { display: none; }
+  .head__bar { height: 10px; border-radius: 10px 10px 0 0; margin-left: 0; }
   .head__frame { border-radius: 8px 18px 8px 8px; gap: 10px; padding: 0 12px; }
   .brand__name { font-size: 24px; }
   .head__clock { font-size: 12px; }
