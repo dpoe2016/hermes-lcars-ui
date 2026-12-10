@@ -30,7 +30,11 @@ auto-generated notes, asset re-upload overwrites (`--clobber`). Re-pushing an ex
 tag only updates title + asset, never the notes. If the `NPM_TOKEN` repository
 secret exists, the same run also publishes `package.json`'s version to the npm
 registry (skips versions that are already there; without the secret the step
-announces the skip and the GitHub release still ships).
+announces the skip and the GitHub release still ships). After publishing it
+deprecates every already-published version below the new one
+(`npm deprecate '<name>@<x.y.z' 'Superseded by x.y.z — please upgrade.'`), so
+pinned installs surface an upgrade hint; this is idempotent and reversible (an
+empty message clears it), and a no-op while no older version exists.
 
 Version bumps are automated by `.github/workflows/auto-version.yml` — the preferred
 release path. Give a PR exactly one release label — `major`, `minor`, or `build`
