@@ -122,9 +122,7 @@ html, body {
   min-width: 0;
 }
 
-/* Left gold elbow over the rail width — the original 26px corner rounding
-   (deliberately NOT tied to the bar height: the curve runs below the 16px
-   continuation bar, which is what Dirk wants), plus the 24px inner notch. */
+/* Left gold elbow over the rail width: original 26px top-left corner rounding. */
 .head__elbow {
   width: var(--rail-w);
   background: var(--orange);
@@ -132,11 +130,16 @@ html, body {
   position: relative;
   flex: none;
 }
+/* The elbow's right edge sweeps away from the bar: a 24px concave arc that
+   STARTS at the bar's lower edge and then runs straight down to the block's
+   bottom (block edge at rail-w - 24). Covers the old 24px inner notch. */
 .head__elbow::after {
   content: '';
   position: absolute;
-  right: 0; bottom: 0;
-  width: 24px; height: 24px;
+  right: 0;
+  top: var(--head-bar-h);
+  bottom: 0;
+  width: 24px;
   background: var(--lcars-black);
   border-top-left-radius: 24px;
 }
