@@ -114,30 +114,24 @@ html, body {
 .head {
   grid-area: head;
   display: flex;
+  flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 6px;
   padding-left: 0;
   min-width: 0;
 }
 
-.head__elbow {
-  width: var(--rail-w);
-  background: var(--orange);
-  border-radius: 26px 0 0 0;
-  position: relative;
+/* Slim gold bar running the full header width (replaced the left elbow block). */
+.head__bar {
+  height: 16px;
   flex: none;
-}
-.head__elbow::after {
-  content: '';
-  position: absolute;
-  right: 0; bottom: 0;
-  width: 24px; height: 24px;
-  background: var(--lcars-black);
-  border-top-left-radius: 24px;
+  background: var(--orange);
+  border-radius: 26px 26px 0 0;
 }
 .head__frame {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   background: var(--panel);
   border: 2px solid #1c1c2e;
   border-radius: 8px 26px 8px 8px;
@@ -784,9 +778,8 @@ html, body {
   .readout--stardate, .readout--vessel { display: none; }
 }
 
-/* Small tablets and below: shrink the elbow + brand to reclaim header width. */
+/* Small tablets and below: shrink the brand to reclaim header width. */
 @media (max-width: 980px) {
-  .head__elbow { width: 88px; }
   .brand__name { font-size: 28px; }
   .brand__sub { letter-spacing: 0.3em; }
 }
@@ -803,8 +796,8 @@ html, body {
     padding: calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 8px) 0 calc(env(safe-area-inset-left) + 8px);
     gap: 8px;
   }
-  .head { gap: 6px; }
-  .head__elbow { display: none; }
+  .head { gap: 5px; }
+  .head__bar { height: 10px; border-radius: 10px 10px 0 0; }
   .head__frame { border-radius: 8px 18px 8px 8px; gap: 10px; padding: 0 12px; }
   .brand__name { font-size: 24px; }
   .head__clock { font-size: 12px; }
