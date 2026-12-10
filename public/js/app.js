@@ -125,6 +125,7 @@ function errMsg(e) {
   filesMatches: FsEntry[]
   sessionsQuery: string
   keypad: boolean
+  systemsCollapsed: Record<string, boolean>
 }} */
 const state = {
   view: 'comms',
@@ -132,6 +133,7 @@ const state = {
   ready: null,
   status: null,
   stats: null,
+  systemsCollapsed: {},
   hermesVersion: '',
   agentName: 'Hermes',
   sessions: [],
@@ -2284,6 +2286,42 @@ async function performDeleteSession(s) {
 }
 
 /**
+ * A collapsible Systems panel: the bar's tag pill is the toggle (click it to
+ * fold the body away), and the folded state is remembered in
+ * `state.systemsCollapsed` so it survives a view re-render or the 5s refresh.
+ * A folded panel drops out of the column entirely (bar only, no wasted space).
+ * @param {string} id
+ * @param {string} tag
+ * @param {HTMLElement[]} barLeft controls between the tag and the spacer (e.g. the log picker)
+ * @param {HTMLElement[]} barRight controls after the spacer, pinned right
+ * @param {HTMLElement} body
+ * @param {string} style
+ * @returns {HTMLElement}
+ */
+function sysPanel(id, tag, barLeft, barRight, body, style) {
+  const collapsed = !!state.systemsCollapsed[id]
+  const toggle = h('button', {
+    class: 'panel__tag panel__tag--toggle',
+    type: 'button',
+    title: collapsed ? 'Expand section' : 'Collapse section',
+    'aria-expanded': String(!collapsed),
+    onclick: (/** @type {Event} */ e) => {
+      const el = /** @type {HTMLElement} */ (e.currentTarget)
+      const next = !section.classList.contains('is-collapsed')
+      section.classList.toggle('is-collapsed', next)
+      state.systemsCollapsed[id] = next
+      el.setAttribute('aria-expanded', String(!next))
+      el.setAttribute('title', next ? 'Expand section' : 'Collapse section')
+    },
+  }, h('span', { class: 'panel__caret', html: SVG_CHEV }), tag)
+  const section = h('section', { class: `panel${collapsed ? ' is-collapsed' : ''}`, style },
+    h('div', { class: 'panel__bar' }, toggle, ...barLeft, h('span', { class: 'panel__spacer' }), ...barRight),
+    h('div', { class: 'panel__body' }, body),
+  )
+  return section
+}
+
+/**
  * @param {HTMLElement} main
  */
 function renderSystems(main) {
@@ -2326,23 +2364,9 @@ function renderSystems(main) {
       h('button', { class: 'btn btn--sm btn--ghost', onclick: refreshStatus }, 'Refresh'),
       h('button', { class: 'btn btn--sm btn--blue', onclick: renderStats }, 'Load stats'),
     ),
-    h('section', { class: 'panel', style: 'flex:none' },
-      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Systems status'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, st.connection || 'local')),
-      h('div', { class: 'panel__body' }, wrap),
-    ),
-    h('section', { class: 'panel', style: 'flex:none; max-height:240px' },
-      h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Cron jobs'), h('span', { class: 'panel__spacer' }), h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadCronJobs() }, 'Refresh')),
-      h('div', { class: 'panel__body' }, h('div', { class: 'cronlist', id: 'cron-list' }, 'loading…')),
-    ),
-    h('section', { class: 'panel', style: 'flex:1; min-height:0' },
-      h('div', { class: 'panel__bar' },
-        h('span', { class: 'panel__tag' }, 'Hermes log'),
-        logSelect,
-        h('span', { class: 'panel__spacer' }),
-        h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadHermesLog() }, 'Refresh'),
-      ),
-      h('div', { class: 'panel__body' }, h('div', { class: 'syslog', id: 'sys-log' }, 'loading…')),
-    ),
+    sysPanel('status', 'Systems status', [], [h('span', { class: 'panel__label' }, st.connection || 'local')], wrap, 'flex:none'),
+    sysPanel('cron', 'Cron jobs', [], [h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadCronJobs() }, 'Refresh')], h('div', { class: 'cronlist', id: 'cron-list' }, 'loading…'), 'flex:none; max-height:240px'),
+    sysPanel('log', 'Hermes log', [logSelect], [h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadHermesLog() }, 'Refresh')], h('div', { class: 'syslog', id: 'sys-log' }, 'loading…'), 'flex:1; min-height:0'),
   )
   loadHermesLog()
   loadCronJobs()
@@ -2968,6 +2992,7 @@ const SVG_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const SVG_PDF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7l5 5v13H6z"/><path d="M13 3v5h5"/><path d="M8.5 13h7M8.5 16.5h4.5"/></svg>'
 const SVG_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const SVG_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>'
+const SVG_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
 
 /**
  * @param {FsEntry} e
