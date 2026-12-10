@@ -122,14 +122,13 @@ html, body {
   min-width: 0;
 }
 
-/* Left gold elbow over the rail width — the original LCARS corner block,
-   24px inner notch, plus the header's gold continuation bar. The top-left
-   rounding equals the bar height, so the curve ends exactly at the bar's
-   lower edge and the block below stays a straight vertical edge. */
+/* Left gold elbow over the rail width — the original 26px corner rounding
+   (deliberately NOT tied to the bar height: the curve runs below the 16px
+   continuation bar, which is what Dirk wants), plus the 24px inner notch. */
 .head__elbow {
   width: var(--rail-w);
   background: var(--orange);
-  border-radius: var(--head-bar-h) 0 0 0;
+  border-radius: 26px 0 0 0;
   position: relative;
   flex: none;
 }
