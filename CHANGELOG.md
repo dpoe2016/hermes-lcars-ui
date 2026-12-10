@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.10] - 2026-12-10
+
+### Changed
+
+- Make the Systems panels collapsible (#87)
+
 ## [1.5.9] - 2026-12-09
 
 ## [1.5.8] - 2026-12-09
@@ -290,7 +296,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.9...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.10...HEAD
+[1.5.10]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.9...v1.5.10
 [1.5.9]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.6...v1.5.7
