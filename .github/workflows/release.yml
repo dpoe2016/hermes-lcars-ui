@@ -52,6 +52,27 @@ jobs:
             npm publish
           fi
 
+      - name: Deprecate superseded versions
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::notice::No NPM_TOKEN secret configured — skipping the deprecation of older versions."
+            exit 0
+          fi
+          NAME="$(node -p "require('./package.json').name")"
+          VER="$(node -p "require('./package.json').version")"
+          # Mark every already-published version below the one just released as
+          # deprecated, so pinned installs surface an upgrade hint. Idempotent:
+          # re-running overwrites the message; clearing it (empty message) undoes
+          # the deprecation. No-op when the package has no older version yet.
+          if npm view "${NAME}@<${VER}" version > /dev/null 2>&1; then
+            echo "Deprecating every ${NAME} version below ${VER}."
+            npm deprecate "${NAME}@<${VER}" "Superseded by ${VER} — please upgrade."
+          else
+            echo "No ${NAME} version below ${VER} exists yet — nothing to deprecate."
+          fi
+
       - name: Bundle
         run: |
           STAGE="hermes-lcars-ui-$TAG"
