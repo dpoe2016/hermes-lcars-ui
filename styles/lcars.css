@@ -315,6 +315,26 @@ html, body {
 .panel__spacer { flex: 1; }
 .panel__body { flex: 1; min-height: 0; overflow: auto; }
 
+/* Collapsible panel: the bar's tag pill is the toggle. A folded panel keeps
+   only its bar and drops out of the column (no reserved empty space). */
+.panel__tag--toggle {
+  appearance: none;
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  font-family: var(--font-display);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel__tag--toggle:hover { background: var(--orange); filter: brightness(1.06); }
+.panel__tag--toggle:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.panel__caret { display: inline-flex; width: 14px; height: 14px; transition: transform 0.16s ease; }
+.panel__caret svg { width: 14px; height: 14px; }
+.panel.is-collapsed .panel__caret { transform: rotate(-90deg); }
+.panel.is-collapsed > .panel__body { display: none; }
+.panel.is-collapsed { flex: none !important; max-height: none !important; }
+
 /* workspace split for COMMS */
 .workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 330px; gap: var(--gap); }
 @media (max-width: 1100px) { .workspace { grid-template-columns: 1fr; } .workspace__side { display: none; } .splitter { display: none; } }
