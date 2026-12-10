@@ -2345,7 +2345,7 @@ function renderSystems(main) {
     card('Hermes', esc(st.version || '—'), st.release_date || '', 'lav'),
     card('Gateway', st.gateway_running ? 'RUNNING' : 'STOPPED', `pid ${st.gateway_pid || '—'}`, st.gateway_running ? 'green' : ''),
     card('Active agents', esc(String(st.active_agents ?? 0)), `${st.active_sessions ?? 0} sessions`, 'blue'),
-    card('Disk', st.disk ? `${st.disk.used_percent}%` : '—', st.disk ? `${fmtNum(st.disk.free_mb)} MB free` : '', st.disk && st.disk.pressure !== 'ok' ? '' : 'teal'),
+    card('Disk', st.disk ? `${st.disk.used_percent}%` : '—', st.disk ? fmtDiskFree(st.disk.free_mb) : '', st.disk && st.disk.pressure !== 'ok' ? '' : 'teal'),
     card('Profiles', esc((st.profiles || []).join(', ') || '—'), st.gateway_mode || '', 'lav'),
   )
   // Gateway messaging-platform connections (from /api/status).
@@ -3434,6 +3434,20 @@ function fmtNum(n) {
   if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'
   if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k'
   return String(v)
+}
+
+/**
+ * Format a free-disk figure (in MB) with a size-appropriate unit, so a large
+ * volume reads in GB instead of a raw "147.1k MB".
+ * @param {number | string} mb
+ * @returns {string}
+ */
+function fmtDiskFree(mb) {
+  const v = Number(mb)
+  if (!isFinite(v)) return '— free'
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + ' TB free'
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + ' GB free'
+  return String(v) + ' MB free'
 }
 
 // ── clock ───────────────────────────────────────────────────────────────────
