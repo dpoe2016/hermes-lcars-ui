@@ -25,12 +25,13 @@
  *
  * Env equivalents: HERMES_BACKEND_URL, HERMES_SESSION_TOKEN, HERMES_UI_PORT,
  * HERMES_UI_HOST, HERMES_UI_ACCESS_CODE, HERMES_UI_TLS, HERMES_UI_TLS_CERT,
- * HERMES_UI_TLS_KEY.
+ * HERMES_UI_TLS_KEY, HERMES_UI_TLS_DIR (where the auto self-signed cert is kept).
  */
 
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
+import os from 'node:os'
 import tls from 'node:tls'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -114,9 +115,65 @@ const DEV = has('dev')
 const TLS_CERT = args['tls-cert'] || process.env.HERMES_UI_TLS_CERT
 const TLS_KEY = args['tls-key'] || process.env.HERMES_UI_TLS_KEY
 const TLS_ENABLED = has('tls') || process.env.HERMES_UI_TLS === '1' || Boolean(TLS_CERT || TLS_KEY)
-const CERT_DIR = path.resolve(__dirname, '..', '.certs')
+const CERT_DIR = process.env.HERMES_UI_TLS_DIR
+  ? path.resolve(process.env.HERMES_UI_TLS_DIR)
+  : path.resolve(__dirname, '..', '.certs')
 const DEFAULT_CERT = path.join(CERT_DIR, 'lcars-cert.pem')
 const DEFAULT_KEY = path.join(CERT_DIR, 'lcars-key.pem')
+const DEFAULT_CN = 'lcars'
+
+/**
+ * Subject alternative names for the auto-generated certificate. Current browsers
+ * ignore a CN and reject a certificate whose SAN does not cover the origin they
+ * typed (`ERR_CERT_COMMON_NAME_INVALID`), so a CN-only cert made a LAN bind
+ * (`--host 0.0.0.0 --tls`) look unreachable. Cover loopback, the host's own names
+ * and every local address, so the certificate validates whichever origin is used.
+ * @returns {{ names: string[], ips: string[] }}
+ */
+function tlsAltNames() {
+  /** @type {Set<string>} */
+  const names = new Set(['localhost', DEFAULT_CN])
+  /** @type {Set<string>} */
+  const ips = new Set(['127.0.0.1', '::1'])
+  const host = os.hostname()
+  if (host) {
+    names.add(host)
+    if (!host.includes('.')) names.add(`${host}.local`)
+  }
+  for (const iface of Object.values(os.networkInterfaces())) {
+    for (const net of iface || []) {
+      if (!net.address || net.internal) continue
+      // Link-local IPv6 arrives zone-qualified (`fe80::1%eth0`); the zone id is
+      // not part of the address and openssl rejects it in an IP SAN.
+      ips.add(net.address.split('%')[0])
+    }
+  }
+  return { names: [...names], ips: [...ips] }
+}
+
+/** @param {{ names: string[], ips: string[] }} alt */
+function tlsSan(alt) {
+  return [...alt.names.map((name) => `DNS:${name}`), ...alt.ips.map((ip) => `IP:${ip}`)].join(',')
+}
+
+/**
+ * Whether a certificate on disk already covers every required name and address,
+ * so a restart reuses it (and the browser keeps trusting it) instead of minting a
+ * fresh one. Certificates predating this check carry no SAN at all and fail.
+ * @param {string} certPath
+ * @param {{ names: string[], ips: string[] }} alt
+ */
+function certCoversAlt(certPath, alt) {
+  try {
+    const cert = new crypto.X509Certificate(fs.readFileSync(certPath))
+    return (
+      alt.names.every((name) => Boolean(cert.checkHost(name))) &&
+      alt.ips.every((ip) => Boolean(cert.checkIP(ip)))
+    )
+  } catch {
+    return false
+  }
+}
 
 function ensureTls() {
   if (!TLS_ENABLED) return null
@@ -128,12 +185,21 @@ function ensureTls() {
       return null
     }
   }
+  const alt = tlsAltNames()
   try {
     fs.mkdirSync(CERT_DIR, { recursive: true })
-    execSync(
-      `openssl req -x509 -newkey rsa:2048 -keyout "${DEFAULT_KEY}" -out "${DEFAULT_CERT}" -days 365 -nodes -subj "/CN=lcars"`,
-      { stdio: 'ignore' },
-    )
+    // Reuse a certificate that still covers the current set; a changed address
+    // (new DHCP lease, extra interface) mints a fresh one.
+    if (!certCoversAlt(DEFAULT_CERT, alt)) {
+      const base = `openssl req -x509 -newkey rsa:2048 -keyout "${DEFAULT_KEY}" -out "${DEFAULT_CERT}" -days 365 -nodes -subj "/CN=${DEFAULT_CN}"`
+      try {
+        execSync(`${base} -addext "subjectAltName=${tlsSan(alt)}"`, { stdio: 'ignore' })
+      } catch {
+        // openssl < 1.1.1 has no -addext: fall back to the CN-only certificate
+        // (browsers warn) rather than refusing to serve TLS at all.
+        execSync(base, { stdio: 'ignore' })
+      }
+    }
     return { cert: fs.readFileSync(DEFAULT_CERT), key: fs.readFileSync(DEFAULT_KEY) }
   } catch (/** @type {any} */ e) {
     log(C.red(`cannot generate self-signed certificate: ${e.message}`))

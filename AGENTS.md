@@ -104,8 +104,11 @@ node server/bridge.mjs --host 0.0.0.0 --tls-cert cert.pem --tls-key key.pem
 ```
 
 Env equivalents: `HERMES_UI_TLS=1`, `HERMES_UI_TLS_CERT`, `HERMES_UI_TLS_KEY`.
-Self-signed certificates are stored in `.certs/` (gitignored); browsers will warn about
-them and must be told to proceed.
+Self-signed certificates are stored in `.certs/` (gitignored, override the directory
+with `HERMES_UI_TLS_DIR`); the auto-generated certificate carries subject alternative
+names for loopback, the host name and every local address, so browsers accept it on a
+LAN origin instead of failing with `ERR_CERT_COMMON_NAME_INVALID` — browsers still warn
+about the self-signed issuer and must be told to proceed.
 
 ## Architecture
 
