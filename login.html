@@ -8,10 +8,11 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-    <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-    <!-- Self-contained: this page is served BEFORE authentication, so it must not
-         pull the app stylesheet or JS (those are themselves gated). Everything
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- Served BEFORE authentication, so it must not pull the gated app
+         stylesheet or JS. The icons are linked with absolute paths and the
+         bridge allowlists those exact icon files pre-auth; everything else
          below is inline and matches the LCARS palette in styles/lcars.css. -->
     <style>
       :root {
