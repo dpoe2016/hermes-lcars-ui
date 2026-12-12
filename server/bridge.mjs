@@ -771,6 +771,12 @@ function handleRequest(req, res) {
     return
   }
   if (req.method === 'POST' && req.url === '/__ui/auth') return void handleLogin(req, res)
+  // The login page is served before authentication, so its own icon assets must
+  // clear the gate too — otherwise the browser gets a 401 and shows no icon.
+  // These files are public and non-sensitive.
+  if (req.method === 'GET' && (req.url === '/favicon.svg' || req.url === '/favicon.ico' || req.url === '/apple-touch-icon.png')) {
+    return serveStatic(req, res, nonce)
+  }
   if (!authOk(req)) {
     // Browsers get the in-app login page (they cannot show the Basic prompt in
     // an installed iOS web app); API/asset/WS clients still get a Basic 401.

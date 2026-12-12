@@ -202,6 +202,11 @@ try {
   check('GET /__ui/login serves the login page', login.status === 200 && login.body.includes('Access code'))
   check('login page carries the CSP', (login.headers.get('content-security-policy') || '').includes("default-src 'self'"))
 
+  const favicon = await get(g, '/favicon.svg')
+  check('login page favicon is served without the gate', favicon.status === 200 && favicon.type.includes('image/svg+xml'), `status ${favicon.status}`)
+  const touchIcon = await get(g, '/apple-touch-icon.png')
+  check('login page apple-touch-icon is served without the gate', touchIcon.status === 200 && touchIcon.type.includes('image/png'), `status ${touchIcon.status}`)
+
   const asset = await get(g, '/js/app.js')
   check('unauthenticated asset is a gated 401', asset.status === 401 && asset.gate === 'required')
   check('gated 401 carries nosniff + frame protection', asset.headers.get('x-content-type-options') === 'nosniff' && asset.headers.get('x-frame-options') === 'SAMEORIGIN')
