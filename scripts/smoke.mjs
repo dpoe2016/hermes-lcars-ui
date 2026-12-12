@@ -6,6 +6,7 @@
  * web app cannot show the HTTP Basic prompt, so that flow must work on its own).
  */
 import { spawn, execFileSync } from 'node:child_process'
+import { X509Certificate } from 'node:crypto'
 import https from 'node:https'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -65,6 +66,19 @@ function startTlsBridge() {
   children.push(child)
   tmpDirs.push(dir)
   return { child, base }
+}
+
+/** Spawn a bridge that lets the bridge mint its own certificate (`--tls`), keeping
+ *  it in a temp cert dir so the generated SAN set can be inspected without
+ *  touching the repo's `.certs/`. */
+function startAutoTlsBridge() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-smoke-auto-'))
+  const port = 5819 + Math.floor(Math.random() * 1500)
+  const base = `https://127.0.0.1:${port}`
+  const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), '--port', String(port), '--backend', 'http://127.0.0.1:9', '--tls'], { cwd: root, stdio: 'ignore', env: { ...cleanEnv, HERMES_UI_TLS_DIR: dir } })
+  children.push(child)
+  tmpDirs.push(dir)
+  return { child, base, cert: path.join(dir, 'lcars-cert.pem') }
 }
 
 /** TLS GET that accepts the smoke bridge's self-signed certificate. @param {string} base @param {string} pathname */
@@ -128,6 +142,16 @@ try {
   check('TLS response carries HSTS with includeSubDomains', tlsIndex.headers['strict-transport-security'] === HSTS, String(tlsIndex.headers['strict-transport-security'] || 'absent'))
   check('TLS response still carries the CSP', String(tlsIndex.headers['content-security-policy'] || '').includes("default-src 'self'"))
   check('TLS response is the console HTML', tlsIndex.status === 200 && tlsIndex.body.includes('LCARS'))
+
+  // ── auto self-signed certificate: browsers need a SAN, not just a CN ────────
+  const auto = startAutoTlsBridge()
+  check('auto-TLS bridge listens', await waitUpTls(auto.base))
+  const autoCert = new X509Certificate(fs.readFileSync(auto.cert))
+  check('auto-generated certificate carries a subjectAltName', Boolean(autoCert.subjectAltName), autoCert.subjectAltName || 'none')
+  check('auto-generated certificate covers localhost', Boolean(autoCert.checkHost('localhost')))
+  check('auto-generated certificate covers both loopback IPs', Boolean(autoCert.checkIP('127.0.0.1')) && Boolean(autoCert.checkIP('::1')))
+  const hostName = os.hostname()
+  check('auto-generated certificate covers the host name', Boolean(autoCert.checkHost(hostName)), hostName)
 
   const app = await get(plain.base, '/js/app.js')
   check('GET /js/app.js serves module', app.status === 200 && app.body.includes('GatewayClient'))
