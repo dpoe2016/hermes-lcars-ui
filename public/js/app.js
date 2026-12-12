@@ -114,10 +114,12 @@ function errMsg(e) {
   filesParent: string | null
   filesEntries: FsEntry[]
   filePreview: FilePreview | null
+  commsPreview: FilePreview | null
   filesLoaded: boolean
   filesRoot: string | null
   filesView: 'list' | 'icons'
   filesPreviewW: number
+  commsPreviewW: number
   filesQuery: string
   filesScope: 'folder' | 'library'
   filesSearching: boolean
@@ -154,10 +156,12 @@ const state = {
   filesParent: null,
   filesEntries: [],
   filePreview: null,
+  commsPreview: null,
   filesLoaded: false,
   filesRoot: null,
   filesView: 'list',
   filesPreviewW: 360,
+  commsPreviewW: 380,
   filesQuery: '',
   filesScope: 'folder',
   filesSearching: false,
@@ -168,6 +172,7 @@ const state = {
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 try { const w = Number(localStorage.getItem('hermes.filesPreviewW')); if (w >= 220 && w <= 760) state.filesPreviewW = w } catch { /* private mode */ }
+try { const w = Number(localStorage.getItem('hermes.commsPreviewW')); if (w >= 220 && w <= 760) state.commsPreviewW = w } catch { /* private mode */ }
 try { const fs = localStorage.getItem('hermes.filesScope'); if (fs === 'library' || fs === 'folder') state.filesScope = fs } catch { /* private mode */ }
 try { state.keypad = localStorage.getItem('hermes.keypad') === '1' } catch { /* private mode */ }
 
@@ -864,8 +869,11 @@ function messageNode(m, index) {
   const isSystem = m.role === 'system' || m.role === 'tool'
   const cls = isUser ? 'msg--user' : isSystem ? 'msg--system' : 'msg--assistant'
   const who = isUser ? 'Operator' : isSystem ? (m.name || 'System') : (state.agentName || 'Hermes')
+  const files = !isUser && !isSystem ? deliveredFiles(m.text || '') : []
   const body = h('div', { class: 'msg__body' })
-  body.innerHTML = markdown(m.text || '')
+  // A delivery line is replaced by its chip below, so the raw `MEDIA:/…` does
+  // not linger in the transcript. Copy/Speak still use the untrimmed text.
+  body.innerHTML = markdown(files.length ? withoutDeliveryLines(m.text || '') : (m.text || ''))
   if (state.streaming && index === state.messages.length - 1 && !isUser) body.classList.add('stream-cursor')
   const children = [
     h('div', { class: 'msg__head' },
@@ -874,8 +882,76 @@ function messageNode(m, index) {
       !isUser && !isSystem ? h('span', { class: 'msg__btns' }, copyBtn(m.text), speakBtn(m.text)) : '',
     ),
     body,
+    files.length ? msgFiles(files) : '',
   ]
   return h('div', { class: `msg ${cls}`, dataset: { msg: index } }, ...children)
+}
+
+// ── delivered files (chat artifacts) ────────────────────────────────────────
+// A reply announces a delivered file with a `MEDIA:<path>` line (the delivery
+// convention) or an `@file:<path>` reference from the composer. Each becomes an
+// LCARS file chip under the message; clicking one opens it in the preview pane
+// beside the chat (the same renderer the Files view uses).
+const DELIVERED_FILE_RE = /(?:MEDIA:|@file:)[ \t]*([^\s"'`<>|]+)/g
+
+/**
+ * @param {string} text
+ * @returns {DeliveredFile[]}
+ */
+function deliveredFiles(text) {
+  const src = String(text || '')
+  /** @type {DeliveredFile[]} */
+  const out = []
+  const seen = new Set()
+  DELIVERED_FILE_RE.lastIndex = 0
+  let m
+  while ((m = DELIVERED_FILE_RE.exec(src))) {
+    const path = m[1].replace(/[.,;:)\]]+$/, '')
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    out.push({ path, name: path.split(/[\\/]/).pop() || path })
+  }
+  return out
+}
+
+/**
+ * Drop delivery lines a chip now stands in for, so the transcript shows the
+ * LCARS file card instead of a raw `MEDIA:/…` line.
+ * @param {string} text
+ * @returns {string}
+ */
+function withoutDeliveryLines(text) {
+  return String(text || '')
+    .replace(/^[ \t]*`?MEDIA:[ \t]*[^\s"'`<>|]+`?[ \t]*$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+function fileIconForName(name) {
+  const n = name || ''
+  if (/\.pdf$/i.test(n)) return SVG_PDF
+  if (/\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(n)) return SVG_IMG
+  return SVG_FILE
+}
+
+/**
+ * @param {DeliveredFile[]} files
+ * @returns {HTMLElement}
+ */
+function msgFiles(files) {
+  return h('div', { class: 'msg__files' },
+    ...files.map((f) => h('button', {
+      class: 'filechip', title: f.path, onclick: () => openCommsPreview(f),
+    },
+      h('span', { class: 'filechip__icon', html: fileIconForName(f.name) }),
+      h('span', { class: 'filechip__name' }, f.name),
+      h('span', { class: 'filechip__act' }, 'Preview'),
+    )),
+  )
 }
 
 /**
@@ -1472,8 +1548,8 @@ function renderComms(main) {
       h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
       h('button', { class: 'btn btn--sm btn--red', id: 'btn-stop', onclick: stop, disabled: !state.streaming }, 'Stop'),
     ),
-    h('div', { class: 'workspace' },
-      h('section', { class: 'panel' },
+    h('div', { class: `workspace workspace--comms${state.commsPreview ? ' has-preview' : ''}`, id: 'comms-ws', style: `--preview-w:${state.commsPreviewW}px` },
+      h('section', { class: 'panel panel--transcript' },
         h('div', { class: 'panel__bar' },
           h('span', { class: 'panel__tag' }, 'Transcript'),
           h('span', { class: 'panel__label' }, state.storedId ? shortId(state.storedId) : 'no channel'),
@@ -1483,7 +1559,16 @@ function renderComms(main) {
         h('div', { class: 'panel__body', id: 'transcript' }, h('div', { class: 'transcript', id: 'transcript-inner' })),
         composer(),
       ),
-      h('aside', { class: 'workspace__side panel' },
+      h('div', { class: 'splitter', id: 'comms-split', title: 'Drag to resize', onpointerdown: startSplitDrag }),
+      h('aside', { class: 'workspace__side panel panel--preview' },
+        h('div', { class: 'panel__bar' },
+          h('span', { class: 'panel__tag' }, 'Preview'),
+          h('span', { class: 'panel__spacer' }),
+          h('button', { class: 'btn btn--sm btn--ghost', id: 'comms-preview-close', title: 'Close the preview', onclick: closeCommsPreview }, 'Close'),
+        ),
+        h('div', { class: 'panel__body' }, h('div', { class: 'filepreview', id: 'comms-preview' })),
+      ),
+      h('aside', { class: 'workspace__side panel panel--telemetry' },
         h('div', { class: 'panel__bar' }, h('span', { class: 'panel__tag' }, 'Telemetry'), h('span', { class: 'panel__spacer' }), h('span', { class: 'panel__label' }, 'live')),
         h('div', { class: 'panel__body' },
           h('div', { class: 'meter', id: 'meters' }),
@@ -1500,6 +1585,7 @@ function renderComms(main) {
   renderFeed()
   renderMeters()
   renderToolActivity()
+  paintCommsPreview()
   paintModel()
   setBusy(state.streaming)
 }
@@ -2662,27 +2748,31 @@ function renderFiles(main) {
 }
 
 /**
- * Drag the Files workspace splitter to resize the preview pane (persisted).
+ * Drag a workspace splitter to resize its preview pane (persisted per pane).
+ * Serves both the Files view and the Comms preview.
  * @param {PointerEvent} e
  */
 function startSplitDrag(e) {
   const split = /** @type {HTMLElement} */(e.currentTarget)
-  const ws = split.closest('.workspace--files')
+  const ws = split.closest('.workspace--files, .workspace--comms')
   if (!(ws instanceof HTMLElement)) return
+  const comms = ws.classList.contains('workspace--comms')
+  const store = comms ? 'hermes.commsPreviewW' : 'hermes.filesPreviewW'
   e.preventDefault()
   split.classList.add('dragging')
   const startX = e.clientX
-  const startW = state.filesPreviewW
+  const startW = comms ? state.commsPreviewW : state.filesPreviewW
   const onMove = (/** @type {PointerEvent} */ ev) => {
     const w = Math.max(220, Math.min(760, startW + (startX - ev.clientX)))
-    state.filesPreviewW = w
+    if (comms) state.commsPreviewW = w
+    else state.filesPreviewW = w
     ws.style.setProperty('--preview-w', w + 'px')
   }
   const onUp = () => {
     document.removeEventListener('pointermove', onMove)
     document.removeEventListener('pointerup', onUp)
     split.classList.remove('dragging')
-    try { localStorage.setItem('hermes.filesPreviewW', String(state.filesPreviewW)) } catch { /* private mode */ }
+    try { localStorage.setItem(store, String(comms ? state.commsPreviewW : state.filesPreviewW)) } catch { /* private mode */ }
   }
   document.addEventListener('pointermove', onMove)
   document.addEventListener('pointerup', onUp)
@@ -3048,7 +3138,7 @@ async function loadFilePreview(e) {
 
 /**
  * Synthetic `GET /api/files/read` response for demo mode.
- * @param {FsEntry} e
+ * @param {{ name: string, path: string, mime_type?: string | null, size?: number | null }} e
  * @returns {{ name: string, path: string, mime_type: string, size: number, data_url: string }}
  */
 function demoRead(e) {
@@ -3065,13 +3155,19 @@ function demoRead(e) {
   return { name: e.name, path: e.path, mime_type: mime, size: e.size || 0, data_url: dataUrl }
 }
 
-function paintFilePreview() {
-  const box = $('#file-preview')
-  if (!box) return
-  revokeFilePreviewBlob()
+/**
+ * Render a file preview (head, actions, body) into `box`.
+ *
+ * Shared by the Files view's preview pane and the Comms preview pane, so a file
+ * previewed from a chat message behaves exactly like one opened in the library.
+ * @param {HTMLElement} box
+ * @param {FilePreview | null} p
+ * @param {string} [emptyText] Message shown while nothing is selected.
+ */
+function paintPreview(box, p, emptyText = 'Select a file to preview.') {
+  revokePreviewBlob(box)
   box.textContent = ''
-  const p = state.filePreview
-  if (!p) { box.append(h('div', { class: 'syslog__empty' }, 'Select a file to preview.')); return }
+  if (!p) { box.append(h('div', { class: 'syslog__empty' }, emptyText)); return }
   box.append(
     h('div', { class: 'filepreview__head' },
       h('span', { class: 'filepreview__name', title: p.path }, p.name),
@@ -3089,7 +3185,7 @@ function paintFilePreview() {
     // payload to a blob: object URL (allowed by `frame-src 'self' blob:`).
     const url = dataUrlToObjectUrl(p.dataUrl, 'application/pdf')
     if (url) {
-      filePreviewBlob = url
+      previewBlobs.set(box, url)
       box.append(h('iframe', { class: 'filepreview__pdf', src: url, title: `${p.name} — PDF preview` }))
     } else {
       box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
@@ -3100,13 +3196,54 @@ function paintFilePreview() {
   else box.append(h('div', { class: 'syslog__empty' }, 'No inline preview — use Download.'))
 }
 
-// The blob: URL backing the current PDF preview, revoked whenever the preview
-// is repainted so its object does not leak across selections.
-/** @type {string | null} */
-let filePreviewBlob = null
+function paintFilePreview() {
+  const box = $('#file-preview')
+  if (box) paintPreview(box, state.filePreview)
+}
 
-function revokeFilePreviewBlob() {
-  if (filePreviewBlob) { try { URL.revokeObjectURL(filePreviewBlob) } catch { /* noop */ } filePreviewBlob = null }
+// ── Comms: preview a file delivered in a message ────────────────────────────
+/**
+ * Open a delivered file (a message chip) in the Comms preview pane beside the
+ * chat. Reads the same managed-files API the Files view uses.
+ * @param {DeliveredFile} ref
+ */
+async function openCommsPreview(ref) {
+  try {
+    const res = demo
+      ? demoRead({ name: ref.name, path: ref.path, mime_type: ref.mime || guessMime(ref.name) })
+      : await api(`/api/files/read?path=${encodeURIComponent(ref.path)}`)
+    state.commsPreview = {
+      name: res.name || ref.name, path: res.path || ref.path,
+      mime: res.mime_type || guessMime(ref.name), size: res.size || 0, dataUrl: res.data_url || '',
+    }
+    paintCommsPreview()
+  } catch (e) { toast(`Preview: ${errMsg(e)}`, 'err') }
+}
+
+/** Fill the Comms preview pane (and show/hide it) from state.commsPreview. */
+function paintCommsPreview() {
+  const ws = $('#comms-ws')
+  if (ws) ws.classList.toggle('has-preview', Boolean(state.commsPreview))
+  const box = $('#comms-preview')
+  if (box) paintPreview(box, state.commsPreview, 'Click a delivered file to preview it here.')
+}
+
+function closeCommsPreview() {
+  state.commsPreview = null
+  paintCommsPreview()
+}
+
+// The blob: URLs backing PDF previews, one per preview box, revoked whenever
+// that box is repainted so the objects do not leak across selections.
+/** @type {Map<HTMLElement, string>} */
+const previewBlobs = new Map()
+
+/**
+ * @param {HTMLElement} box
+ */
+function revokePreviewBlob(box) {
+  const url = previewBlobs.get(box)
+  if (url) { try { URL.revokeObjectURL(url) } catch { /* noop */ } previewBlobs.delete(box) }
 }
 
 /**
@@ -3173,6 +3310,26 @@ function isTexty(mime) {
   const m = (mime || '').toLowerCase()
   return m.startsWith('text/') || m.includes('json') || m.includes('xml') || m.includes('javascript') ||
     m.includes('yaml') || m.includes('shellscript') || m.includes('csv') || m === 'application/x-sh'
+}
+
+// Extension → MIME, used when a delivered file arrives without one (demo mode,
+// or a read response that omits `mime_type`).
+/** @type {Record<string, string>} */
+const EXT_MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  bmp: 'image/bmp', svg: 'image/svg+xml', avif: 'image/avif',
+  pdf: 'application/pdf', md: 'text/markdown', markdown: 'text/markdown',
+  txt: 'text/plain', log: 'text/plain', csv: 'text/csv', json: 'application/json',
+  xml: 'application/xml', yml: 'text/yaml', yaml: 'text/yaml', html: 'text/html', htm: 'text/html',
+}
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+function guessMime(name) {
+  const ext = String(name || '').toLowerCase().split('.').pop() || ''
+  return EXT_MIME[ext] || 'application/octet-stream'
 }
 
 /**

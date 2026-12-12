@@ -375,6 +375,22 @@ html, body {
 .splitter::before { content: ''; position: absolute; left: 50%; top: 8px; bottom: 8px; width: 3px; transform: translateX(-50%); border-radius: 2px; background: #23233a; }
 .splitter:hover::before, .splitter.dragging::before { background: var(--orange); box-shadow: 0 0 8px rgba(255, 153, 0, 0.5); }
 
+/* Comms workspace: transcript + telemetry, and a file-preview pane that slides
+   in beside the chat when a file delivered in a message is opened (same
+   resizable-splitter idiom as the Files view). The pane exists in the DOM but
+   stays folded away until `.has-preview` is set. */
+.workspace--comms { display: flex; gap: 0; }
+.workspace--comms > .panel--transcript { flex: 1 1 auto; min-width: 0; }
+.workspace--comms > .panel--telemetry { flex: 0 0 330px; min-width: 0; }
+.workspace--comms > .splitter { display: none; }
+.workspace--comms > .panel--preview { display: none; }
+.workspace--comms.has-preview > .splitter { display: block; }
+.workspace--comms.has-preview > .panel--preview { display: flex; flex: 0 0 var(--preview-w, 380px); min-width: 0; }
+@media (max-width: 1100px) {
+  .workspace--comms > .panel--telemetry { display: none; }
+  .workspace--comms.has-preview > .splitter { display: none; }
+}
+
 /* ── Buttons ───────────────────────────────────────────────────────────── */
 .btn {
   appearance: none; border: none; cursor: pointer;
@@ -452,6 +468,31 @@ html, body {
 .msg__body code { font-family: var(--font-mono); background: #14142a; color: var(--gold); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .msg__body pre { font-family: var(--font-mono); background: #0c0c1a; border-left: 3px solid var(--teal); padding: 10px 14px; border-radius: 6px; overflow: auto; font-size: 13px; color: #cfe8ff; }
 .msg__body h1, .msg__body h2, .msg__body h3 { font-family: var(--font-display); letter-spacing: 0.08em; color: var(--gold); margin: 8px 0 4px; }
+
+/* Delivered-file chips: a `MEDIA:`/`@file:` reference in a reply becomes an
+   LCARS card under the message; clicking it opens the file in the preview pane
+   beside the chat. */
+.msg__files { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 6px; }
+.filechip {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 9px; max-width: 100%;
+  font-family: var(--font-display); font-size: 13px;
+  padding: 6px 14px 6px 10px;
+  border: 1px solid #23233a; border-left: 5px solid var(--teal);
+  border-radius: 4px 14px 14px 4px;
+  background: rgba(102, 204, 204, 0.07);
+  color: var(--text-bright);
+  transition: filter 0.12s, transform 0.1s;
+}
+.filechip:hover { filter: brightness(1.25); }
+.filechip:active { transform: translateY(1px); }
+.filechip__icon { display: inline-flex; flex: none; width: 16px; height: 16px; color: var(--teal); }
+.filechip__icon svg { width: 16px; height: 16px; }
+.filechip__name {
+  font-family: var(--font-label); font-size: 14px; letter-spacing: 0.02em;
+  max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.filechip__act { flex: none; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--text-dim); }
 
 .stream-cursor::after {
   content: '▋';

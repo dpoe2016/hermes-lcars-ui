@@ -137,3 +137,10 @@ interface FilePreview {
   size: number
   dataUrl: string
 }
+
+/** A file a reply announced (a `MEDIA:`/`@file:` reference), rendered as a chip. */
+interface DeliveredFile {
+  name: string
+  path: string
+  mime?: string
+}
