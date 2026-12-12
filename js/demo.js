@@ -18,11 +18,13 @@ export const DEMO = {
   },
   session: { runtimeId: 'demo01', storedId: '20261206_101500_demo', model: 'hermes-3-llama-3.1-70b' },
   sessions: [
+    { id: '20261210_091500_demo', title: 'Reconcile the antimatter injector logs', preview: 'Cross-check injector throughput against the maintenance window.', started_at: 1796999700, message_count: 12, source: 'tablet' },
     { id: '20261206_101500_demo', title: 'Plot a course for the Deneb system', preview: 'Compute a safe warp trajectory avoiding the asteroid belt.', started_at: 1796556900, message_count: 18, source: 'desktop' },
     { id: '20261205_180200_demo', title: 'Diagnose the port nacelle fluctuation', preview: 'The starboard nacelle shows intermittent power dips.', started_at: 1796467320, message_count: 26, source: 'desktop' },
     { id: '20261204_093000_demo', title: 'Summarise the xenolinguistics briefing', preview: 'Condense the latest first-contact protocol notes.', started_at: 1796386200, message_count: 9, source: 'desktop' },
-    { id: '20261203_141000_demo', title: 'Draft a duty roster for gamma shift', preview: 'Balance the roster across engineering and sciences.', started_at: 1796307000, message_count: 14, source: 'desktop' },
+    { id: '20261203_141000_demo', title: 'Draft a duty roster for gamma shift', preview: 'Balance the roster across engineering and sciences.', started_at: 1796307000, message_count: 14, source: 'voice' },
     { id: '20261201_112000_demo', title: 'Review the latest star chart updates', preview: 'Flag cartographic changes near the neutral zone.', started_at: 1796121600, message_count: 21, source: 'desktop' },
+    { id: '20261128_201500_demo', preview: 'Draft the away-team brief for the Tholian observer exchange.', started_at: 1795865700, message_count: 11, source: 'voice' },
   ],
   providers: [
     { slug: 'hermes', name: 'Hermes', is_current: true, authenticated: true, models: ['hermes-3-llama-3.1-70b', 'hermes-3-llama-3.1-8b'], featured_models: ['hermes-3-llama-3.1-70b'] },
