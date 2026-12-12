@@ -36,7 +36,12 @@ export const DEMO = {
     {
       role: 'assistant', ts: 1796556920,
       reasoning: "The operator wants a course to Deneb plus a travel-time estimate. I'll consult the navigation database and the warp speed tables.",
-      text: "Course plotted to **Deneb** (Alpha Cygni), bearing 317 mark 12.\n\n- Distance: **1,614 light years**\n- Recommended: **warp 8.4** cruise, warp 9.2 through the open corridor\n- Estimated transit: **6 days, 4 hours** at sustained warp 8.4\n\nI routed us around the Tzenkethi exclusion zone and logged two resupply stops.",
+      text: "Course plotted to **Deneb** (Alpha Cygni), bearing 317 mark 12.\n\n- Distance: **1,614 light years**\n- Recommended: **warp 8.4** cruise, warp 9.2 through the open corridor\n- Estimated transit: **6 days, 4 hours** at sustained warp 8.4\n\nI routed us around the Tzenkethi exclusion zone and logged two resupply stops.\n\nDelivered files:\nMEDIA:library/reports/status-report.md\nMEDIA:library/flight-manual.pdf",
+    },
+    { role: 'user', text: 'Acknowledge receipt of the status report.', ts: 1796556930 },
+    {
+      role: 'assistant', ts: 1796556940,
+      text: 'Status report received and filed. All systems nominal — warp core holding at 92% efficiency.',
     },
   ],
   tools: [
