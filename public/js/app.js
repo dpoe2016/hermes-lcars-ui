@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG, DEMO_PDF } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxVolume, sfxSetVolume } from './sound.js?v=8'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxSetEnabled, sfxVolume, sfxSetVolume } from './sound.js?v=8'
 import {
   $, $$, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -126,6 +126,8 @@ function errMsg(e) {
   filesTruncated: boolean
   filesMatches: FsEntry[]
   sessionsQuery: string
+  sessionsDateFrom: string
+  sessionsDateTo: string
   keypad: boolean
   systemsCollapsed: Record<string, boolean>
 }} */
@@ -168,6 +170,8 @@ const state = {
   filesTruncated: false,
   filesMatches: [],
   sessionsQuery: '',
+  sessionsDateFrom: '',
+  sessionsDateTo: '',
   keypad: false,
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
@@ -2244,11 +2248,27 @@ function renderSessions(main) {
           h('span', { class: 'filesearch__icon', html: SVG_SEARCH }),
           h('input', {
             class: 'filesearch__input', id: 'sessions-search', type: 'text', spellcheck: 'false',
-            placeholder: 'Search logs…', value: state.sessionsQuery,
+            placeholder: 'Search title, preview, source…', value: state.sessionsQuery,
             oninput: (/** @type {Event} */ e) => setSessionsQuery(/** @type {HTMLInputElement} */(e.target).value),
-            onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') { setSessionsQuery(''); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() } },
+            onkeydown: (/** @type {KeyboardEvent} */ e) => {
+              if (e.key === 'Escape') { clearSessionsFilters(); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() }
+              else if (e.key === 'Enter') { const rows = sessionsFiltered(); if (rows.length) { e.preventDefault(); resumeSession(rows[0].id) } }
+            },
           }),
-          h('button', { class: 'filesearch__clear', id: 'sessions-search-clear', title: 'Clear search', hidden: !state.sessionsQuery, onclick: () => { setSessionsQuery(''); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() } }, '×'),
+          h('button', { class: 'filesearch__clear', id: 'sessions-search-clear', title: 'Clear search & filters', hidden: !sessionsFilterActive(), onclick: () => { clearSessionsFilters(); /** @type {HTMLInputElement | null} */($('#sessions-search'))?.focus() } }, '×'),
+        ),
+        h('span', { class: 'daterange' },
+          h('input', {
+            class: 'daterange__input', id: 'sessions-from', type: 'date', title: 'Show logs on or after this date',
+            value: state.sessionsDateFrom, 'aria-label': 'From date',
+            oninput: (/** @type {Event} */ e) => setSessionsDate('from', /** @type {HTMLInputElement} */(e.target).value),
+          }),
+          h('span', { class: 'daterange__sep' }, '→'),
+          h('input', {
+            class: 'daterange__input', id: 'sessions-to', type: 'date', title: 'Show logs on or before this date',
+            value: state.sessionsDateTo, 'aria-label': 'To date',
+            oninput: (/** @type {Event} */ e) => setSessionsDate('to', /** @type {HTMLInputElement} */(e.target).value),
+          }),
         ),
         h('span', { class: 'panel__spacer' }),
         h('span', { class: 'panel__label', id: 'sessions-search-status' }, ''),
@@ -2271,29 +2291,105 @@ function setSessionsQuery(v) {
 }
 
 /**
- * Sessions matching the current query (title / preview / id / source).
+ * @param {'from' | 'to'} which
+ * @param {string} v
+ */
+function setSessionsDate(which, v) {
+  if (which === 'from') state.sessionsDateFrom = v
+  else state.sessionsDateTo = v
+  refreshSessionsSearchChrome()
+  renderSessionList()
+}
+
+/** Clear the text query and both date bounds, then repaint the list. */
+function clearSessionsFilters() {
+  state.sessionsQuery = ''
+  state.sessionsDateFrom = ''
+  state.sessionsDateTo = ''
+  refreshSessionsSearchChrome()
+  renderSessionList()
+}
+
+/** Is any filter (query or date bound) narrowing the list? */
+function sessionsFilterActive() {
+  return Boolean(state.sessionsQuery.trim() || state.sessionsDateFrom || state.sessionsDateTo)
+}
+
+/**
+ * A stored-session timestamp (epoch seconds or ms) as milliseconds, or null.
+ * @param {number | string | undefined} started
+ * @returns {number | null}
+ */
+function sessionEpoch(started) {
+  const n = Number(started)
+  if (!isFinite(n) || n <= 0) return null
+  return n > 1e12 ? n : n * 1000
+}
+
+/**
+ * The calendar day (YYYY-MM-DD) a stored session began, or '—'.
+ * @param {number | string | undefined} started
+ * @returns {string}
+ */
+function sessionDay(started) {
+  const t = sessionEpoch(started)
+  return t == null ? '—' : new Date(t).toISOString().slice(0, 10)
+}
+
+/**
+ * Does a session match the (lowercased) free-text query across its fields?
+ * @param {Session} s
+ * @param {string} q
+ * @returns {boolean}
+ */
+function sessionMatchesQuery(s, q) {
+  return [s.title, s.preview, s.id, s.source].some((f) => (f || '').toLowerCase().includes(q))
+}
+
+/**
+ * Sessions matching the current query (title / preview / id / source) and the
+ * date range (inclusive, on `started_at`).
  * @returns {Session[]}
  */
 function sessionsFiltered() {
   const q = state.sessionsQuery.trim().toLowerCase()
-  if (!q) return state.sessions
-  return state.sessions.filter((s) => [s.title, s.preview, s.id, s.source].some((f) => (f || '').toLowerCase().includes(q)))
+  const from = state.sessionsDateFrom ? Date.parse(state.sessionsDateFrom) : null
+  const to = state.sessionsDateTo ? Date.parse(state.sessionsDateTo) : null
+  // Dates are calendar days; the "to" bound covers the whole day (23:59:59.999).
+  const toEnd = to != null && isFinite(to) ? to + 86_400_000 - 1 : null
+  if (!q && from == null && toEnd == null) return state.sessions
+  return state.sessions.filter((s) => {
+    if (q && !sessionMatchesQuery(s, q)) return false
+    if (from != null || toEnd != null) {
+      const t = sessionEpoch(s.started_at)
+      if (t == null) return false
+      if (from != null && isFinite(from) && t < from) return false
+      if (toEnd != null && t > toEnd) return false
+    }
+    return true
+  })
 }
 
-/** Sync the search box, clear button and match-count label with state. */
+/** Sync the search box, date inputs, clear button and match-count label. */
 function refreshSessionsSearchChrome() {
   const input = /** @type {HTMLInputElement | null} */($('#sessions-search'))
   if (input && input.value !== state.sessionsQuery) input.value = state.sessionsQuery
-  const clear = $('#sessions-search-clear'); if (clear) clear.hidden = !state.sessionsQuery
+  const from = /** @type {HTMLInputElement | null} */($('#sessions-from'))
+  if (from && from.value !== state.sessionsDateFrom) from.value = state.sessionsDateFrom
+  const to = /** @type {HTMLInputElement | null} */($('#sessions-to'))
+  if (to && to.value !== state.sessionsDateTo) to.value = state.sessionsDateTo
+  const clear = $('#sessions-search-clear'); if (clear) clear.hidden = !sessionsFilterActive()
   const el = $('#sessions-search-status')
   if (el) {
-    const q = state.sessionsQuery.trim()
-    if (!q) { el.textContent = '' }
-    else { const n = sessionsFiltered().length; el.textContent = `${n} match${n === 1 ? '' : 'es'}` }
+    if (!sessionsFilterActive()) { el.textContent = '' }
+    else {
+      const n = sessionsFiltered().length
+      el.textContent = `${n} match${n === 1 ? '' : 'es'}${n ? ' · ↵ opens first' : ''}`
+    }
   }
 }
 
-/** Paint the stored-session list (filtered by the search query). */
+/** Paint the stored-session list (filtered by the search query + date range). */
 function renderSessionList() {
   const list = $('#session-list')
   if (!list) return
@@ -2301,8 +2397,8 @@ function renderSessionList() {
   const rows = sessionsFiltered()
   const q = state.sessionsQuery.trim()
   if (!rows.length) {
-    list.append(q
-      ? h('div', { class: 'empty' }, h('h2', {}, 'No matches'), h('p', {}, `No stored sessions match “${q}”.`))
+    list.append(sessionsFilterActive()
+      ? h('div', { class: 'empty' }, h('h2', {}, 'No matches'), h('p', {}, 'No stored sessions match the current search and date range.'))
       : h('div', { class: 'empty' }, h('h2', {}, 'No logs'), h('p', {}, 'No stored sessions were found on this vessel.')))
     return
   }
@@ -2310,16 +2406,289 @@ function renderSessionList() {
     list.append(h('div', { class: `card ${s.id === state.storedId ? 'active' : ''}`, onclick: () => resumeSession(s.id) },
       h('div', { class: 'card__idx' }, String(i + 1).padStart(2, '0')),
       h('div', { class: 'card__main' },
-        h('div', { class: 'card__title' }, s.title || s.preview || s.id),
-        h('div', { class: 'card__preview' }, s.preview || '—'),
+        h('div', { class: 'card__title' }, highlight(s.title || s.preview || s.id, q)),
+        h('div', { class: 'card__preview' }, s.preview ? highlight(s.preview, q) : '—'),
       ),
       h('div', { class: 'card__meta' },
         h('span', {}, `${s.message_count} msgs`),
+        h('span', {}, sessionDay(s.started_at)),
         h('span', {}, relTime(s.started_at || 0)),
       ),
       h('button', { class: 'card__del', title: 'Delete session', 'aria-label': 'Delete session', html: SVG_X, onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); deleteSession(s) } }),
     ))
   })
+  // Scroll-to-result: a re-filtered list changes length, so park the view on the
+  // first match rather than leaving the operator mid-list.
+  if (sessionsFilterActive()) list.scrollTop = 0
+}
+
+/**
+ * Wrap every occurrence of `q` inside `text` in an LCARS `<mark>`, returning a
+ * plain text node when there is no query or no hit. Keeps matching title /
+ * preview text visible without re-rendering the list on every keystroke.
+ * @param {string} text
+ * @param {string} q
+ * @returns {Node}
+ */
+function highlight(text, q) {
+  const src = String(text ?? '')
+  const needle = q.trim()
+  if (!needle || !src) return document.createTextNode(src)
+  const lower = src.toLowerCase()
+  const n = needle.toLowerCase()
+  if (!lower.includes(n)) return document.createTextNode(src)
+  /** @type {Node[]} */
+  const parts = []
+  let i = 0
+  let at = lower.indexOf(n)
+  while (at >= 0) {
+    if (at > i) parts.push(document.createTextNode(src.slice(i, at)))
+    parts.push(h('mark', {}, src.slice(at, at + needle.length)))
+    i = at + needle.length
+    at = lower.indexOf(n, i)
+  }
+  if (i < src.length) parts.push(document.createTextNode(src.slice(i)))
+  return h('span', {}, ...parts)
+}
+
+// ── Command palette (Ctrl/⌘+K) ──────────────────────────────────────────────
+// A scrim modal that lists the console's views, common actions and every stored
+// session, then runs the chosen one. Purely local (no network, no dependency):
+// the command set is rebuilt from state each time it opens.
+/** @typedef {{ id: string, label: string, kind: string, icon: string, hint?: string, run: () => void }} Command */
+
+/**
+ * Human-sized truncation for palette labels (session title or preview).
+ * @param {string} text
+ * @param {number} n
+ * @returns {string}
+ */
+function truncate(text, n) {
+  const s = String(text ?? '')
+  return s.length > n ? s.slice(0, n - 1) + '…' : s
+}
+
+/**
+ * The palette's command set: navigation, actions and one entry per stored session.
+ * @returns {Command[]}
+ */
+function paletteCommands() {
+  /** @type {Command[]} */
+  const cmds = [
+    { id: 'nav-comms', label: 'Go to Comms', kind: 'Navigate', icon: SVG_CHAT, hint: '1', run: () => setView('comms') },
+    { id: 'nav-sessions', label: 'Go to Sessions', kind: 'Navigate', icon: SVG_SEARCH, hint: '2', run: () => setView('sessions') },
+    { id: 'nav-systems', label: 'Go to Systems', kind: 'Navigate', icon: SVG_BOLT, hint: '3', run: () => setView('systems') },
+    { id: 'nav-models', label: 'Go to Model', kind: 'Navigate', icon: SVG_BOLT, hint: '4', run: () => setView('models') },
+    { id: 'nav-files', label: 'Go to Files', kind: 'Navigate', icon: SVG_FILE, hint: '5', run: () => setView('files') },
+    { id: 'nav-about', label: 'Go to About', kind: 'Navigate', icon: SVG_BOLT, hint: '6', run: () => setView('about') },
+    { id: 'act-new', label: 'New channel', kind: 'Action', icon: SVG_CHAT, run: () => { void newSession() } },
+    { id: 'act-refresh', label: 'Refresh sessions', kind: 'Action', icon: SVG_SEARCH, run: () => { void refreshSessions() } },
+    { id: 'act-settings', label: 'Open settings', kind: 'Action', icon: SVG_GEAR, run: () => openSettings() },
+    { id: 'act-sound', label: `Turn sound ${sfxEnabled() ? 'off' : 'on'}`, kind: 'Action', icon: SVG_SPK, run: () => { sfxSetEnabled(!sfxEnabled()); paintSfx() } },
+    { id: 'act-reload', label: 'Reload console', kind: 'Action', icon: SVG_BOLT, run: () => { void hardReload() } },
+  ]
+  for (const s of state.sessions) {
+    const label = s.title || s.preview || s.id
+    cmds.push({ id: `sess-${s.id}`, label: truncate(label, 40), kind: 'Session', icon: SVG_CHAT, hint: 'open', run: () => { void resumeSession(s.id) } })
+  }
+  return cmds
+}
+
+/** @type {HTMLElement | null} */
+let paletteScrim = null
+
+function closeCommandPalette() {
+  if (!paletteScrim) return
+  paletteScrim.remove()
+  paletteScrim = null
+}
+
+function openCommandPalette() {
+  if (paletteScrim) { closeCommandPalette(); return }
+  closeSettings()
+  const cmds = paletteCommands()
+  const input = /** @type {HTMLInputElement} */(h('input', {
+    class: 'cmd__input', type: 'text', spellcheck: 'false', autocomplete: 'off',
+    placeholder: 'Search commands and sessions…', 'aria-label': 'Command search',
+  }))
+  const listEl = h('div', { class: 'cmd__list', role: 'listbox' })
+  const countEl = h('div', { class: 'cmd__count' }, '')
+  const scrim = h('div', { class: 'scrim cmd-scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) closeCommandPalette() } },
+    h('div', { class: 'cmd', role: 'dialog', 'aria-label': 'Command palette' },
+      h('div', { class: 'cmd__bar' }, 'Command', h('span', { class: 'cmd__bar-hint' }, '↑↓ navigate · ↵ run · esc close')),
+      h('div', { class: 'cmd__search' }, h('span', { class: 'cmd__search-icon', html: SVG_SEARCH }), input),
+      listEl,
+      h('div', { class: 'cmd__foot' }, countEl),
+    ),
+  )
+  paletteScrim = scrim
+  document.body.append(scrim)
+
+  /** @type {Command[]} */
+  let results = cmds
+  let active = 0
+  /** @returns {HTMLElement[]} */
+  const items = () => /** @type {HTMLElement[]} */([...listEl.querySelectorAll('.cmd__item')])
+  const markActive = () => {
+    items().forEach((el, i) => el.classList.toggle('cmd__item--active', i === active))
+    const cur = items()[active]
+    if (cur) cur.scrollIntoView({ block: 'nearest' })
+  }
+  /** @param {Command | undefined} c */
+  const run = (c) => {
+    if (!c) return
+    closeCommandPalette()
+    c.run()
+  }
+  const paint = () => {
+    const q = input.value.trim().toLowerCase()
+    results = q ? cmds.filter((c) => c.label.toLowerCase().includes(q) || c.kind.toLowerCase().includes(q)) : cmds
+    active = 0
+    listEl.textContent = ''
+    if (!results.length) {
+      listEl.append(h('div', { class: 'cmd__empty' }, 'No matching commands'))
+      countEl.textContent = '0 results'
+      return
+    }
+    results.forEach((c, i) => {
+      listEl.append(h('button', {
+        class: `cmd__item${i === 0 ? ' cmd__item--active' : ''}`, type: 'button', role: 'option',
+        onmousemove: () => { if (active !== i) { active = i; markActive() } },
+        onclick: () => run(c),
+      },
+        h('span', { class: 'cmd__item-icon', html: c.icon }),
+        h('span', { class: 'cmd__item-main' },
+          h('span', { class: 'cmd__item-label' }, c.label),
+          h('span', { class: 'cmd__item-kind' }, c.kind),
+        ),
+        c.hint ? h('span', { class: 'cmd__item-hint' }, c.hint) : '',
+      ))
+    })
+    countEl.textContent = `${results.length} result${results.length === 1 ? '' : 's'}`
+  }
+  input.addEventListener('input', paint)
+  input.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (active < results.length - 1) { active += 1; markActive() } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); if (active > 0) { active -= 1; markActive() } }
+    else if (e.key === 'Enter') { e.preventDefault(); run(results[active]) }
+  })
+  paint()
+  queueMicrotask(() => input.focus())
+}
+
+// ── Settings panel ──────────────────────────────────────────────────────────
+// A scrim modal surfacing the console's persisted preferences: sound (the same
+// state as the header control), the touch-keypad default, the Files layout and
+// the keyboard map. Every control reuses its existing setter, so behaviour is
+// identical whichever surface flips it.
+/** @type {HTMLElement | null} */
+let settingsScrim = null
+
+function closeSettings() {
+  if (!settingsScrim) return
+  settingsScrim.remove()
+  settingsScrim = null
+}
+
+/**
+ * A labelled LCARS on/off pill. Returns the row plus a paint() so a later change
+ * made on another surface (e.g. the header sound toggle) stays reflected here.
+ * @param {string} label
+ * @param {string} desc
+ * @param {boolean} on
+ * @param {(next: boolean) => void} onToggle
+ * @returns {{ row: HTMLElement, paint: (on: boolean) => void }}
+ */
+function settingsToggle(label, desc, on, onToggle) {
+  const btn = h('button', { class: `settings-toggle${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on) }, on ? 'On' : 'Off')
+  /** @param {boolean} v */
+  const paint = (v) => { btn.classList.toggle('on', v); btn.setAttribute('aria-pressed', String(v)); btn.textContent = v ? 'On' : 'Off' }
+  btn.addEventListener('click', () => { const next = !btn.classList.contains('on'); paint(next); sfxPlay('tap'); onToggle(next) })
+  return {
+    row: h('div', { class: 'settings-row' },
+      h('div', { class: 'settings-row__main' }, h('div', { class: 'settings-row__k' }, label), h('div', { class: 'settings-row__desc' }, desc)),
+      h('div', { class: 'settings-row__v' }, btn),
+    ),
+    paint,
+  }
+}
+
+/**
+ * One keyboard-shortcut line: the key caps plus a description.
+ * @param {string} keys
+ * @param {string} desc
+ * @returns {HTMLElement}
+ */
+function settingsKey(keys, desc) {
+  return h('div', { class: 'settings-key' },
+    h('span', { class: 'settings-key__k' }, ...keys.split(' ').map((k) => h('span', { class: 'kbd' }, k))),
+    h('span', { class: 'settings-key__desc' }, desc),
+  )
+}
+
+function openSettings() {
+  if (settingsScrim) { closeSettings(); return }
+  closeCommandPalette()
+
+  // Sound — the shared sfx state; keeps the header control in lockstep.
+  const vol = /** @type {HTMLInputElement} */(h('input', { class: 'settings-vol', type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(sfxVolume() * 100)), 'aria-label': 'Sound volume' }))
+  vol.addEventListener('input', () => { sfxSetVolume(Number(vol.value) / 100); if (sfxVol) sfxVol.value = vol.value })
+  const sound = settingsToggle('Sound effects', 'Console confirmation tones and feedback blips.', sfxEnabled(),
+    (next) => { sfxSetEnabled(next); vol.disabled = !next; paintSfx() })
+  vol.disabled = !sfxEnabled()
+
+  const keypad = settingsToggle('On-screen keypad', 'Dock the LCARS touch keypad in the composer.', state.keypad, (next) => setKeypad(next))
+
+  // Files layout — a segmented control mirroring the Files view toolbar.
+  const layoutList = h('button', { class: `seg__btn seg__btn--list${state.filesView === 'list' ? ' on' : ''}`, type: 'button', onclick: () => { setFilesView('list'); paintLayout() } }, 'List')
+  const layoutIcons = h('button', { class: `seg__btn seg__btn--icons${state.filesView === 'icons' ? ' on' : ''}`, type: 'button', onclick: () => { setFilesView('icons'); paintLayout() } }, 'Icons')
+  function paintLayout() {
+    layoutList.classList.toggle('on', state.filesView === 'list')
+    layoutIcons.classList.toggle('on', state.filesView === 'icons')
+  }
+
+  const scrim = h('div', { class: 'scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) closeSettings() } },
+    h('div', { class: 'modal', role: 'dialog', 'aria-label': 'Settings' },
+      h('div', { class: 'modal__bar modal__bar--settings' }, 'Settings',
+        h('button', { class: 'modal__x', type: 'button', title: 'Close', 'aria-label': 'Close settings', html: SVG_X, onclick: closeSettings })),
+      h('div', { class: 'modal__body' },
+        h('div', { class: 'settings' },
+          h('div', { class: 'settings__section' },
+            h('div', { class: 'settings__title' }, 'Audio'),
+            sound.row,
+            h('div', { class: 'settings-row' },
+              h('div', { class: 'settings-row__main' }, h('div', { class: 'settings-row__k' }, 'Volume'), h('div', { class: 'settings-row__desc' }, 'Level for all console tones.')),
+              h('div', { class: 'settings-row__v' }, vol),
+            ),
+          ),
+          h('div', { class: 'settings__section' },
+            h('div', { class: 'settings__title' }, 'Display'),
+            keypad.row,
+            h('div', { class: 'settings-row' },
+              h('div', { class: 'settings-row__main' }, h('div', { class: 'settings-row__k' }, 'Files layout'), h('div', { class: 'settings-row__desc' }, 'Default view for the managed library.')),
+              h('div', { class: 'settings-row__v' }, h('span', { class: 'seg' }, layoutList, layoutIcons)),
+            ),
+          ),
+          h('div', { class: 'settings__section' },
+            h('div', { class: 'settings__title' }, 'Keyboard'),
+            h('div', { class: 'settings-keys' },
+              settingsKey('Ctrl/⌘ K', 'Open the command palette'),
+              settingsKey('1 2 3 4 5 6', 'Switch views (Comms … About)'),
+              settingsKey('Enter', 'Transmit the message (Composer)'),
+              settingsKey('Shift Enter', 'Insert a new line'),
+              settingsKey('Esc', 'Close the open dialog'),
+            ),
+          ),
+        ),
+        h('div', { class: 'modal__actions' },
+          h('button', { class: 'btn btn--ghost', onclick: closeSettings }, 'Close'),
+        ),
+      ),
+    ),
+  )
+  settingsScrim = scrim
+  document.body.append(scrim)
+  sound.paint(sfxEnabled())
 }
 
 // LCARS confirmation modal (reused for destructive actions).
@@ -3083,6 +3452,10 @@ const SVG_PDF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const SVG_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
 const SVG_SEARCH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>'
 const SVG_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'
+const SVG_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>'
+const SVG_BOLT = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>'
+const SVG_GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M18.6 5.4l-2.1 2.1M7.5 16.5l-2.1 2.1"/></svg>'
+const SVG_SPK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor" stroke="none"/><path d="M15 8.5a4.5 4.5 0 0 1 0 7"/><path d="M17.6 6a8 8 0 0 1 0 12"/></svg>'
 
 /**
  * @param {FsEntry} e
@@ -3373,7 +3746,7 @@ function renderAbout(main) {
         h('div', { class: 'stat lav' }, h('div', { class: 'stat__k' }, 'Agent'), h('div', { class: 'stat__v', html: esc(state.agentName) }), h('div', { class: 'stat__note' }, `Hermes agent gateway${state.hermesVersion ? ' · ' + state.hermesVersion : ''}`)),
         h('div', { class: 'stat blue' }, h('div', { class: 'stat__k' }, 'Transport'), h('div', { class: 'stat__v' }, 'JSON-RPC'), h('div', { class: 'stat__note' }, '/api/ws')),
         h('div', { class: 'stat teal' }, h('div', { class: 'stat__k' }, 'Privacy'), h('div', { class: 'stat__v' }, managed ? 'PROXIED' : 'DIRECT'), h('div', { class: 'stat__note' }, managed ? 'Token held by bridge' : 'Token in browser')),
-        h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Enter transmit · Shift+Enter newline'), h('div', { class: 'stat__note' }, 'Nav: 1–6 below')),
+        h('div', { class: 'stat green', style: 'grid-column:1/-1' }, h('div', { class: 'stat__k' }, 'Keyboard'), h('div', { class: 'stat__v', style: 'font-size:18px' }, 'Ctrl/⌘+K commands · Enter transmit'), h('div', { class: 'stat__note' }, 'Shift+Enter newline · Nav: 1–6 · Settings from the header')),
       )),
     ),
   )
@@ -3655,13 +4028,27 @@ $('#btn-refresh')?.addEventListener('click', () => {
   }
 })
 document.querySelector('.brand')?.addEventListener('click', openProfiles)
+$('#btn-settings')?.addEventListener('click', openSettings)
+$('#btn-command')?.addEventListener('click', openCommandPalette)
 window.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
+  // Ctrl/⌘+K toggles the command palette from anywhere — checked before the
+  // input/textarea guard so it also works while the composer is focused.
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault()
+    openCommandPalette()
+    return
+  }
   if (e.key === 'Escape') {
+    if (paletteScrim) { closeCommandPalette(); return }
+    if (settingsScrim) { closeSettings(); return }
     const scrim = document.getElementById('connect-scrim')
     if (scrim) { scrim.remove(); return }
   }
   const target = e.target
   if (target instanceof HTMLElement && target.matches('input, textarea')) return
+  // While a modal (palette / settings) is open, don't let the view shortcuts
+  // switch the console behind it.
+  if (paletteScrim || settingsScrim) return
   /** @type {Record<string, string>} */
   const map = { '1': 'comms', '2': 'sessions', '3': 'systems', '4': 'models', '5': 'files', '6': 'about' }
   if (map[e.key]) setView(map[e.key])

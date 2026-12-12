@@ -91,7 +91,15 @@ bundles the running code.
   UI installable (Add to Home Screen / PWA, standalone); the layout adapts down to iPad
   and phone widths (the nav rail becomes a bottom tab bar).
 - **Demo mode** — `?demo=1` renders synthetic data offline (used for the screenshots).
-- **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `1`–`5` switch views.
+- **Session search** — the Sessions view filters stored logs by free text (title, preview,
+  source) and an inclusive date range, highlights the matches, and `↵` opens the first one.
+- **Command palette** — `Ctrl/Cmd+K` opens an LCARS palette over every view, common action
+  and stored session; `↑`/`↓` to move, `↵` to run, `Esc` to close.
+- **Settings** — a header gear (or the palette) opens a panel for sound (toggle + volume,
+  the same state as the header control), the touch-keypad default, the Files layout and
+  the keyboard map.
+- **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `Ctrl/Cmd+K` command palette,
+  `1`–`6` switch views.
 - **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,
   `?view=systems` opens a view directly.
 
