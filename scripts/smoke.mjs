@@ -36,6 +36,19 @@ function startBridge(extra = []) {
   return { child, base }
 }
 
+/** Spawn a bridge with `--verbose`, capturing stdout so the request/gate trace can
+ *  be asserted. @param {string[]} extra */
+function startVerboseBridge(extra = []) {
+  const port = 7319 + Math.floor(Math.random() * 1500)
+  const base = `http://127.0.0.1:${port}`
+  const child = spawn(process.execPath, [path.join(root, 'server', 'bridge.mjs'), '--port', String(port), '--backend', 'http://127.0.0.1:9', '--verbose', ...extra], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: cleanEnv })
+  let out = ''
+  child.stdout?.on('data', (d) => { out += d })
+  child.stderr?.on('data', (d) => { out += d })
+  children.push(child)
+  return { child, base, output: () => out }
+}
+
 async function waitUp(/** @type {string} */ base) {
   for (let i = 0; i < 40; i++) {
     try { const r = await fetch(base + '/__ui/health'); if (r.ok) return true } catch { /* not up yet */ }
@@ -205,6 +218,22 @@ try {
 
   const authed = await get(g, '/', { headers: { cookie, accept: 'text/html' } })
   check('GET / with the gate cookie serves the console', authed.status === 200 && authed.body.includes('__HERMES_UI__'))
+
+  // ── verbose tracing: the gate path is observable on stdout ─────────────────
+  const vcode = 'trace-code-9f3a'
+  const vb = startVerboseBridge(['--access-code', vcode])
+  check('verbose bridge listens', await waitUp(vb.base))
+  await get(vb.base, '/', { headers: { accept: 'text/html' }, redirect: 'manual' })
+  await get(vb.base, '/js/app.js')
+  await get(vb.base, '/__ui/login')
+  await fetch(vb.base + '/__ui/auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: vcode }) })
+  await sleep(300)
+  const vlog = vb.output()
+  check('verbose traces a served asset with its status', vlog.includes('GET /js/app.js → 401'))
+  check('verbose traces the login-page redirect decision', vlog.includes('unauthenticated navigation → 302 /__ui/login'))
+  check('verbose traces a non-navigation as a 401, not the login page', vlog.includes('unauthenticated GET /js/app.js → 401'))
+  check('verbose traces the login page being served', vlog.includes('serving the in-app login page'))
+  check('verbose traces an accepted access code', vlog.includes('access code accepted'))
 } catch (/** @type {any} */ err) {
   console.error('smoke error:', err.message)
   failures++

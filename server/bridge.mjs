@@ -107,6 +107,10 @@ let TOKEN = args.token || process.env.HERMES_SESSION_TOKEN || ''
 const SPAWN = has('spawn') || process.env.HERMES_UI_SPAWN === '1'
 const OPEN = has('open')
 const DEV = has('dev')
+// Per-request and access-gate diagnostics. Off by default so a normal run stays
+// quiet; `--verbose` / HERMES_UI_VERBOSE=1 traces every request and why the gate
+// admitted or refused it (the usual reason a login page "does not appear").
+const VERBOSE = has('verbose') || process.env.HERMES_UI_VERBOSE === '1'
 
 // TLS options (needed for microphone / voice input on non-loopback origins).
 // Supplying a certificate/key IS a request for TLS: the documented
@@ -252,13 +256,17 @@ function parseCookies(header) {
  */
 function authOk(req) {
   if (!ACCESS_CODE) return true
-  if (safeEqual(parseCookies(req.headers.cookie)[COOKIE_NAME], COOKIE_VALUE)) return true
+  const cookie = parseCookies(req.headers.cookie)[COOKIE_NAME]
+  if (safeEqual(cookie, COOKIE_VALUE)) { debug(`gate: ${clientIp(req)} admitted via ${COOKIE_NAME} cookie`); return true }
   const header = req.headers.authorization || ''
   if (header.toLowerCase().startsWith('basic ')) {
     let decoded = ''
-    try { decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8') } catch { return false }
-    return safeEqual(decoded.slice(decoded.indexOf(':') + 1), ACCESS_CODE)
+    try { decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8') } catch { debug(`gate: ${clientIp(req)} sent an undecodable Authorization header`); return false }
+    const ok = safeEqual(decoded.slice(decoded.indexOf(':') + 1), ACCESS_CODE)
+    debug(`gate: ${clientIp(req)} HTTP Basic ${ok ? 'accepted' : 'rejected'}`)
+    return ok
   }
+  debug(`gate: ${clientIp(req)} refused (cookie ${cookie ? 'present but invalid' : 'absent'}, authorization ${header ? 'present' : 'absent'})`)
   return false
 }
 const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console", charset="UTF-8"', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-lcars-gate': 'required' }
@@ -295,7 +303,12 @@ function readBody(req) {
  */
 function serveLogin(res, nonce) {
   fs.readFile(path.join(PUBLIC_DIR, 'login.html'), (err, html) => {
-    if (err) { res.writeHead(401, UNAUTHORIZED).end('Access code required\n'); return }
+    if (err) {
+      log(C.red(`cannot read login page: ${err.message}`))
+      res.writeHead(401, UNAUTHORIZED).end('Access code required\n')
+      return
+    }
+    debug(`gate: serving the in-app login page (gate ${ACCESS_CODE ? 'active' : 'inactive'})`)
     // `x-lcars-login` tells sw.js to keep this out of the offline shell cache.
     res.writeHead(200, { 'content-type': MIME['.html'], 'cache-control': 'no-store', 'x-lcars-login': '1' }).end(withNonce(html.toString(), nonce))
   })
@@ -314,6 +327,7 @@ async function handleLogin(req, res) {
     code = new URLSearchParams(raw).get('code') || ''
   }
   if (ACCESS_CODE && safeEqual(code, ACCESS_CODE)) {
+    log(`access code accepted from ${C.dim(clientIp(req))}`)
     res.writeHead(200, {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
@@ -321,6 +335,7 @@ async function handleLogin(req, res) {
     }).end(JSON.stringify({ ok: true }))
     return
   }
+  debug(`gate: rejected access code from ${clientIp(req)}`)
   res.writeHead(401, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
     .end(JSON.stringify({ ok: false, error: 'Invalid access code' }))
 }
@@ -352,6 +367,19 @@ const C = {
   green: (/** @type {string} */ s) => `\x1b[32m${s}\x1b[0m`,
 }
 const log = (/** @type {any[]} */ ...a) => console.log(C.amber('◤ LCARS'), ...a)
+/** Verbose-only trace. Enable with `--verbose` (HERMES_UI_VERBOSE=1). */
+const debug = (/** @type {any[]} */ ...a) => { if (VERBOSE) console.log(C.amber('◤ LCARS'), C.dim('debug'), ...a) }
+/**
+ * Client address for a request, for logging. Prefers the reverse proxy's
+ * `X-Forwarded-For` (left-most entry) and falls back to the socket address.
+ * @param {http.IncomingMessage} req
+ * @returns {string}
+ */
+function clientIp(req) {
+  const fwd = req.headers['x-forwarded-for']
+  const first = (Array.isArray(fwd) ? fwd[0] : fwd || '').split(',')[0].trim()
+  return first || (req.socket && req.socket.remoteAddress) || 'unknown'
+}
 
 // ── managed backend (--spawn) ───────────────────────────────────────────────
 /** @type {import('node:child_process').ChildProcess | null} */
@@ -659,6 +687,7 @@ function proxyRest(req, res) {
     },
   )
   proxyReq.on('error', (err) => {
+    log(C.red(`proxy error ${req.method} ${req.url}: `) + String(err && err.message))
     if (res.headersSent) { res.destroy(); return }
     res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'bad_gateway', detail: String(err) }))
   })
@@ -720,7 +749,14 @@ let server = null
  * @param {http.ServerResponse} res
  */
 function handleRequest(req, res) {
+  const started = Date.now()
   const nonce = applySecurityHeaders(req, res)
+  // Trace every response (status + duration) when verbose. `res.statusCode` is
+  // set by whichever handler calls `writeHead`, so the finish line has the final
+  // status without wrapping the method.
+  if (VERBOSE) {
+    res.on('finish', () => debug(`${req.method} ${req.url} → ${res.statusCode} ${Date.now() - started}ms`))
+  }
   if (req.url === '/__ui/health') {
     res.writeHead(200, { 'content-type': 'application/json' })
       .end(JSON.stringify({ ok: true, backend: backendOrigin, managed: Boolean(child) }))
@@ -739,9 +775,15 @@ function handleRequest(req, res) {
     // Browsers get the in-app login page (they cannot show the Basic prompt in
     // an installed iOS web app); API/asset/WS clients still get a Basic 401.
     if (wantsHtml(req)) {
+      debug(`gate: ${clientIp(req)} unauthenticated navigation → 302 /__ui/login`)
       res.writeHead(302, { location: '/__ui/login', 'cache-control': 'no-store' }).end()
       return
     }
+    // Not a browser navigation: the client gets a Basic 401 instead of the login
+    // page. Logged loudly because this is the usual reason "the login page does
+    // not appear" — e.g. an XHR/fetch, a non-GET, or a client that omits
+    // `Accept: text/html`.
+    debug(`gate: ${clientIp(req)} unauthenticated ${req.method} ${req.url} → 401 (accept: ${req.headers.accept || '-'}; use a browser navigation for the login page)`)
     res.writeHead(401, UNAUTHORIZED).end('Access code required\n')
     return
   }
@@ -764,6 +806,7 @@ function handleRequest(req, res) {
  */
 function handleUpgrade(req, socket, head) {
   if (!authOk(req)) {
+    debug(`gate: ${clientIp(req)} rejected WebSocket upgrade ${req.url} → 401`)
     socket.write('HTTP/1.1 401 Unauthorized\r\n'
       + 'www-authenticate: Basic realm="LCARS Operator Console", charset="UTF-8"\r\n'
       + 'Connection: close\r\nContent-Length: 0\r\n\r\n')
@@ -842,6 +885,7 @@ async function main() {
     } else if (!LOOPBACK_BIND) {
       log(C.red('WARNING: bound to a non-loopback host with no access code'))
     }
+    debug(`bind ${HOST}${LOOPBACK_BIND ? ' (loopback)' : ''}; gate ${ACCESS_CODE ? 'active' : 'off'}${ACCESS_CODE ? `; login page at ${scheme}://${shown}:${PORT}/__ui/login` : ''}`)
     if (OPEN) openBrowser(`${scheme}://${HOST}:${PORT}`)
   }
   const onListenError = (/** @type {NodeJS.ErrnoException} */ err) => {

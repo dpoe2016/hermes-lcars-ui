@@ -153,6 +153,7 @@ npm start
 | `--spawn` | `HERMES_UI_SPAWN=1` | off | Launch a headless `hermes serve` gateway if none is reachable |
 | `--open` | — | off | Open the browser |
 | `--dev` | — | off | Disable static caching |
+| `--verbose` | `HERMES_UI_VERBOSE=1` | off | Trace every request (method, URL, status, duration) and the access-gate decision path |
 
 > With `--spawn`, a random token is generated and passed to the spawned gateway,
 > so nothing needs to be configured by hand. When attaching instead, an ungated
