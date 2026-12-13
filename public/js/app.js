@@ -129,6 +129,7 @@ function errMsg(e) {
   sessionsDateFrom: string
   sessionsDateTo: string
   keypad: boolean
+  reducedMotion: boolean
   systemsCollapsed: Record<string, boolean>
 }} */
 const state = {
@@ -173,12 +174,16 @@ const state = {
   sessionsDateFrom: '',
   sessionsDateTo: '',
   keypad: false,
+  reducedMotion: false,
 }
 try { const fv = localStorage.getItem('hermes.filesView'); if (fv === 'icons' || fv === 'list') state.filesView = fv } catch { /* private mode */ }
 try { const w = Number(localStorage.getItem('hermes.filesPreviewW')); if (w >= 220 && w <= 760) state.filesPreviewW = w } catch { /* private mode */ }
 try { const w = Number(localStorage.getItem('hermes.commsPreviewW')); if (w >= 220 && w <= 760) state.commsPreviewW = w } catch { /* private mode */ }
 try { const fs = localStorage.getItem('hermes.filesScope'); if (fs === 'library' || fs === 'folder') state.filesScope = fs } catch { /* private mode */ }
 try { state.keypad = localStorage.getItem('hermes.keypad') === '1' } catch { /* private mode */ }
+// Reduced motion defaults to the OS preference; an explicit choice overrides it.
+state.reducedMotion = prefersReducedMotion()
+try { const rm = localStorage.getItem('hermes.reducedMotion'); if (rm === '0' || rm === '1') state.reducedMotion = rm === '1' } catch { /* private mode */ }
 
 /**
  * @param {string} kind
@@ -1934,6 +1939,29 @@ function setKeypad(on) {
 
 function toggleKeypad() { setKeypad(!state.keypad) }
 
+// ── reduced motion (display preference) ─────────────────────────────────────
+/** Does the OS ask for reduced motion? */
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+}
+
+/** Reflect the reduced-motion preference onto the document. */
+function applyReducedMotion() {
+  document.body.classList.toggle('reduced-motion', Boolean(state.reducedMotion))
+}
+
+/**
+ * Set and persist the reduced-motion preference (drives the CSS that mutes
+ * transitions/animations across the console).
+ * @param {boolean} on
+ */
+function setReducedMotion(on) {
+  state.reducedMotion = Boolean(on)
+  try { localStorage.setItem('hermes.reducedMotion', state.reducedMotion ? '1' : '0') } catch { /* private mode */ }
+  applyReducedMotion()
+  sfxPlay('switch')
+}
+
 // ── attachments ─────────────────────────────────────────────────────────────
 // Pull files out of a clipboard/drop DataTransfer. Screenshots copied from the OS
 // clipboard often surface only as items (kind "file") with DataTransfer.files empty
@@ -2603,7 +2631,10 @@ function settingsToggle(label, desc, on, onToggle) {
   const btn = h('button', { class: `settings-toggle${on ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on) }, on ? 'On' : 'Off')
   /** @param {boolean} v */
   const paint = (v) => { btn.classList.toggle('on', v); btn.setAttribute('aria-pressed', String(v)); btn.textContent = v ? 'On' : 'Off' }
-  btn.addEventListener('click', () => { const next = !btn.classList.contains('on'); paint(next); sfxPlay('tap'); onToggle(next) })
+  // No explicit cue here: the document-level blip already fires for every
+  // <button>, and toggles whose handler plays its own cue (keypad, motion)
+  // would otherwise blip twice.
+  btn.addEventListener('click', () => { const next = !btn.classList.contains('on'); paint(next); onToggle(next) })
   return {
     row: h('div', { class: 'settings-row' },
       h('div', { class: 'settings-row__main' }, h('div', { class: 'settings-row__k' }, label), h('div', { class: 'settings-row__desc' }, desc)),
@@ -2633,11 +2664,14 @@ function openSettings() {
   // Sound — the shared sfx state; keeps the header control in lockstep.
   const vol = /** @type {HTMLInputElement} */(h('input', { class: 'settings-vol', type: 'range', min: '0', max: '100', step: '1', value: String(Math.round(sfxVolume() * 100)), 'aria-label': 'Sound volume' }))
   vol.addEventListener('input', () => { sfxSetVolume(Number(vol.value) / 100); if (sfxVol) sfxVol.value = vol.value })
+  // Preview the level on release, so the operator hears what they set (a no-op
+  // while sound is off).
+  vol.addEventListener('change', () => sfxPlay('tap'))
   const sound = settingsToggle('Sound effects', 'Console confirmation tones and feedback blips.', sfxEnabled(),
     (next) => { sfxSetEnabled(next); vol.disabled = !next; paintSfx() })
-  vol.disabled = !sfxEnabled()
 
   const keypad = settingsToggle('On-screen keypad', 'Dock the LCARS touch keypad in the composer.', state.keypad, (next) => setKeypad(next))
+  const motion = settingsToggle('Reduced motion', 'Mute interface animations and transitions.', state.reducedMotion, (next) => setReducedMotion(next))
 
   // Files layout — a segmented control mirroring the Files view toolbar.
   const layoutList = h('button', { class: `seg__btn seg__btn--list${state.filesView === 'list' ? ' on' : ''}`, type: 'button', onclick: () => { setFilesView('list'); paintLayout() } }, 'List')
@@ -2645,6 +2679,29 @@ function openSettings() {
   function paintLayout() {
     layoutList.classList.toggle('on', state.filesView === 'list')
     layoutIcons.classList.toggle('on', state.filesView === 'icons')
+  }
+
+  /** Repaint every control from the current preferences (after a reset). */
+  function syncAll() {
+    sound.paint(sfxEnabled())
+    vol.disabled = !sfxEnabled()
+    vol.value = String(Math.round(sfxVolume() * 100))
+    keypad.paint(state.keypad)
+    motion.paint(state.reducedMotion)
+    paintLayout()
+  }
+
+  // Restore the app defaults: sound off at 50%, keypad off, list layout and the
+  // OS motion preference.
+  function resetAll() {
+    sfxSetEnabled(false)
+    sfxSetVolume(0.5)
+    setKeypad(false)
+    setFilesView('list')
+    setReducedMotion(prefersReducedMotion())
+    paintSfx()
+    syncAll()
+    toast('Settings reset to defaults', 'ok')
   }
 
   const scrim = h('div', { class: 'scrim', onclick: (/** @type {MouseEvent} */ e) => { if (e.target === scrim) closeSettings() } },
@@ -2664,6 +2721,7 @@ function openSettings() {
           h('div', { class: 'settings__section' },
             h('div', { class: 'settings__title' }, 'Display'),
             keypad.row,
+            motion.row,
             h('div', { class: 'settings-row' },
               h('div', { class: 'settings-row__main' }, h('div', { class: 'settings-row__k' }, 'Files layout'), h('div', { class: 'settings-row__desc' }, 'Default view for the managed library.')),
               h('div', { class: 'settings-row__v' }, h('span', { class: 'seg' }, layoutList, layoutIcons)),
@@ -2681,6 +2739,7 @@ function openSettings() {
           ),
         ),
         h('div', { class: 'modal__actions' },
+          h('button', { class: 'btn btn--ghost', title: 'Restore the default preferences', onclick: resetAll }, 'Reset to defaults'),
           h('button', { class: 'btn btn--ghost', onclick: closeSettings }, 'Close'),
         ),
       ),
@@ -2688,7 +2747,7 @@ function openSettings() {
   )
   settingsScrim = scrim
   document.body.append(scrim)
-  sound.paint(sfxEnabled())
+  syncAll()
 }
 
 // LCARS confirmation modal (reused for destructive actions).
@@ -4010,6 +4069,7 @@ function paintSfx() {
 sfxBtn?.addEventListener('click', () => { sfxToggle(); paintSfx() })
 sfxVol?.addEventListener('input', () => sfxSetVolume(Number(sfxVol.value) / 100))
 paintSfx()
+applyReducedMotion()
 // A crisp blip on any control press (nav switches play their own 'switch' cue).
 document.addEventListener('click', (e) => {
   const el = e.target instanceof Element ? e.target.closest('button, .btn, .seg__btn, .chip, .crumb, .filecell') : null

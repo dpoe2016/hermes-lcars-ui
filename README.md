@@ -96,8 +96,8 @@ bundles the running code.
 - **Command palette** — `Ctrl/Cmd+K` opens an LCARS palette over every view, common action
   and stored session; `↑`/`↓` to move, `↵` to run, `Esc` to close.
 - **Settings** — a header gear (or the palette) opens a panel for sound (toggle + volume,
-  the same state as the header control), the touch-keypad default, the Files layout and
-  the keyboard map.
+  the same state as the header control), the touch-keypad default, reduced motion, the
+  Files layout and the keyboard map, with a reset-to-defaults action.
 - **Keyboard** — `Enter` transmit, `Shift+Enter` newline, `Ctrl/Cmd+K` command palette,
   `1`–`6` switch views.
 - **Deep links** — `?session=<id>` opens a session, `?new=1` opens a fresh one,
