@@ -1246,6 +1246,19 @@ mark { background: var(--orange); color: var(--ink); border-radius: 3px; padding
 .daterange__input::-webkit-calendar-picker-indicator { filter: invert(0.72) sepia(1) saturate(5) hue-rotate(357deg); cursor: pointer; }
 .daterange__sep { color: var(--text-dim); font-family: var(--font-mono); font-size: 11px; }
 
+/* Reduced motion — muting the console's transitions and animations (Display
+   preference in Settings; defaults to the OS `prefers-reduced-motion`). */
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  transition-duration: 0.001ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+
 /* Phones: keep the on/off pill, drop the volume fader to save header space */
 @media (max-width: 640px) {
   .sfx__vol { display: none; }
