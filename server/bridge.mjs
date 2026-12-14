@@ -774,7 +774,12 @@ function handleRequest(req, res) {
   // The login page is served before authentication, so its own icon assets must
   // clear the gate too — otherwise the browser gets a 401 and shows no icon.
   // These files are public and non-sensitive.
-  if (req.method === 'GET' && (req.url === '/favicon.svg' || req.url === '/favicon.ico' || req.url === '/apple-touch-icon.png')) {
+  const PUBLIC_ASSETS = [
+    '/favicon.svg', '/favicon.ico', '/apple-touch-icon.png',
+    '/manifest.webmanifest', '/sw.js',
+    '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png',
+  ]
+  if (req.method === 'GET' && PUBLIC_ASSETS.includes(req.url ?? '')) {
     return serveStatic(req, res, nonce)
   }
   if (!authOk(req)) {
