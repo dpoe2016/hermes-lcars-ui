@@ -68,6 +68,13 @@ bundles the running code.
   current folder live, or — with the **Library** scope — walks the whole tree
   recursively (breadth-first over `/api/files`, bounded, with results labelled by folder
   and an honest truncation notice).
+- **Files in Finder / Explorer** — every delivered-file chip (and the Files/Comms
+  preview pane) carries a second control that shows the file in the **file manager of
+  the machine running the bridge** (`POST /__ui/open`): Finder (`open -R`), Explorer
+  (`/select,`) or `xdg-open`. A web page cannot reach the Finder of the machine it is
+  *viewed* on, so the bridge performs the reveal on its own host; the console offers the
+  control only when the bridge can do it (a bridge older than the endpoint, direct mode
+  and `--no-file-open` all hide it).
 - **Attachments** — two LCARS controls in the Composer: **Library** opens an LCARS
   picker over the managed library (`/api/files`); **Device** opens the OS photo/file
   picker for local files (unavoidable for e.g. iPad photos; desktop also supports
@@ -154,6 +161,8 @@ npm start
 | `--open` | — | off | Open the browser |
 | `--dev` | — | off | Disable static caching |
 | `--verbose` | `HERMES_UI_VERBOSE=1` | off | Trace every request (method, URL, status, duration) and the access-gate decision path |
+| `--no-file-open` | `HERMES_UI_FILE_OPEN=0` | file opening is on | Refuse `POST /__ui/open` — the bridge starts no process and the console hides the "show in Finder/Explorer" controls |
+| `--opener` | `HERMES_UI_OPENER` | platform opener (`open -R` / `explorer /select,` / `xdg-open`) | Command used instead of the platform opener, same argument shape (advanced/testing) |
 
 > With `--spawn`, a random token is generated and passed to the spawned gateway,
 > so nothing needs to be configured by hand. When attaching instead, an ungated
@@ -197,6 +206,11 @@ shape), and seeds the telemetry meters from the reply's `info.usage`.
   (auto-generated if omitted) and gates every request. See [SECURITY.md](SECURITY.md)
   before exposing it to a network. Direct mode (opening the SPA without the bridge)
   is supported for power users but stores the token in `localStorage`.
+- `POST /__ui/open` makes the bridge **start a process on its own host** (the platform
+  file manager) for a path it is given. It sits behind the same access gate as every
+  other request, accepts only an absolute, control-character-free path that exists, and
+  passes it as one `spawn` argv element — never through a shell. Turn it off entirely
+  with `--no-file-open` / `HERMES_UI_FILE_OPEN=0`.
 
 ## Development
 

@@ -494,6 +494,28 @@ html, body {
 }
 .filechip__act { flex: none; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--text-dim); }
 
+/* A chip that also carries "show it in the host's file manager": two buttons
+   that read as one card, because the reveal click is a different target from the
+   preview click — it leaves the console for Finder / Explorer / Files. */
+.filechip-set { display: inline-flex; align-items: stretch; max-width: 100%; }
+.filechip-set .filechip { border-radius: 4px 0 0 4px; }
+.filechip__reveal {
+  appearance: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 7px; flex: none;
+  font-family: var(--font-display); font-size: 13px;
+  padding: 6px 12px;
+  border: 1px solid #23233a; border-left: none;
+  border-radius: 0 14px 14px 0;
+  background: rgba(255, 204, 102, 0.09);
+  color: var(--gold);
+  transition: filter 0.12s, transform 0.1s;
+}
+.filechip__reveal:hover { filter: brightness(1.25); }
+.filechip__reveal:active { transform: translateY(1px); }
+.filechip__reveal-icon { display: inline-flex; flex: none; width: 15px; height: 15px; }
+.filechip__reveal-icon svg { width: 15px; height: 15px; }
+.filechip__reveal-label { font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; }
+
 .stream-cursor::after {
   content: '▋';
   color: var(--orange);
@@ -916,6 +938,10 @@ html, body {
   .grid { grid-template-columns: 1fr 1fr; padding: 10px; gap: 8px; }
   .stat__v { font-size: 22px; }
   .msg__body { font-size: 14px; padding: 9px 13px; }
+  /* The chip pair must fit the column: the reveal segment keeps its folder icon
+     and drops its label. */
+  .filechip__reveal { padding: 6px 10px; gap: 0; }
+  .filechip__reveal-label { display: none; }
   .model__provider { min-width: 0; }
   .model__grid { padding-left: 16px; }
 

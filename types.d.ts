@@ -3,7 +3,7 @@
 
 interface Window {
   /** Injected by the bridge; tells the SPA whether it is managed/proxied. */
-  __HERMES_UI__?: { backend: string; managed: boolean }
+  __HERMES_UI__?: { backend: string; managed: boolean; fileOpen?: boolean; opener?: string }
   /** Used by screenshot/demo harness to force offline demo mode. */
   __HERMES_UI_DEMO__?: boolean
   /** Direct mode only: a gateway session token exposed by a static host. */
