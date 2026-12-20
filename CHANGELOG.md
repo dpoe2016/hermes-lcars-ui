@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.5] - 2026-12-20
+
+### Added
+
+- Add a Star-Trek tone bank and a per-event sound console (#117)
+
 ## [1.6.4] - 2026-12-20
 
 ### Fixed
@@ -377,7 +383,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.4...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.5...HEAD
+[1.6.5]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.3...v1.6.4
 [1.6.3]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.1...v1.6.2
