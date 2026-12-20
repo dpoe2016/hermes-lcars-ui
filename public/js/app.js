@@ -909,37 +909,98 @@ function messageNode(m, index) {
 // convention) or an `@file:<path>` reference from the composer. Each becomes an
 // LCARS file chip under the message; clicking one opens it in the preview pane
 // beside the chat (the same renderer the Files view uses).
-const DELIVERED_FILE_RE = /(?:MEDIA:|@file:)[ \t]*([^\s"'`<>|]+)/g
+const DELIVERED_FILE_RE = /(?:MEDIA:|@file:)[ \t]*([^\n"'`<>|]+)/g
+
+/**
+ * The path behind a delivery token. Paths DO contain spaces
+ * (`…/Work/2026-12-04 - LBS BC-Supplier AnySystems/Fragenkatalog.pdf`), which a
+ * token-based match used to cut in half — the chip then pointed at a folder that
+ * is not the file. So the token keeps its spaces while the tail still looks like
+ * a path: text after the first space counts only when it contains a separator
+ * (`/` or `\`). Prose that merely follows a path ("…/x.png siehst du oben") ends
+ * the path at that space.
+ * @param {string} rest everything after the token's own whitespace
+ * @returns {string}
+ */
+function deliveryPath(rest) {
+  const t = String(rest || '').trim()
+  const sp = t.search(/\s/)
+  if (sp < 0) return t
+  return /[/\\]/.test(t.slice(sp)) ? t : t.slice(0, sp)
+}
+
+/**
+ * Strip the markdown/quote wrappers and the sentence punctuation a delivery
+ * path may carry (`**MEDIA:/x.pdf**`, `@file:\`x.md\``).
+ * @param {string} raw
+ * @returns {string}
+ */
+function cleanDeliveryPath(raw) {
+  return String(raw || '')
+    .replace(/^[*_`"'\s]+/, '')
+    .replace(/[*_`"'\s]+$/, '')
+    .replace(/[.,;:)\]]+$/, '')
+}
+
+/**
+ * Every delivery reference in `text`, with the exact span a chip stands for, so
+ * the display text can drop precisely that (an `@file:` mid-sentence keeps its
+ * sentence).
+ * @param {string} text
+ * @returns {{ path: string, start: number, end: number }[]}
+ */
+function deliveryRefs(text) {
+  const src = String(text || '')
+  /** @type {{ path: string, start: number, end: number }[]} */
+  const out = []
+  DELIVERED_FILE_RE.lastIndex = 0
+  let m
+  while ((m = DELIVERED_FILE_RE.exec(src))) {
+    const raw = deliveryPath(m[1])
+    const path = cleanDeliveryPath(raw)
+    if (!path) continue
+    out.push({ path, start: m.index, end: m.index + m[0].length - (m[1].length - raw.length) })
+  }
+  return out
+}
 
 /**
  * @param {string} text
  * @returns {DeliveredFile[]}
  */
 function deliveredFiles(text) {
-  const src = String(text || '')
   /** @type {DeliveredFile[]} */
   const out = []
   const seen = new Set()
-  DELIVERED_FILE_RE.lastIndex = 0
-  let m
-  while ((m = DELIVERED_FILE_RE.exec(src))) {
-    const path = m[1].replace(/[.,;:)\]]+$/, '')
-    if (!path || seen.has(path)) continue
-    seen.add(path)
-    out.push({ path, name: path.split(/[\\/]/).pop() || path })
+  for (const ref of deliveryRefs(text)) {
+    if (seen.has(ref.path)) continue
+    seen.add(ref.path)
+    out.push({ path: ref.path, name: ref.path.split(/[\\/]/).pop() || ref.path })
   }
   return out
 }
 
 /**
- * Drop delivery lines a chip now stands in for, so the transcript shows the
- * LCARS file card instead of a raw `MEDIA:/…` line.
+ * Drop the delivery references a chip now stands for, so the transcript shows
+ * the LCARS file card instead of a raw `MEDIA:/…`/`@file:…` reference. Only the
+ * reference goes: what surrounds it (a `Telegramm:` prefix, the sentence after
+ * it) stays.
  * @param {string} text
  * @returns {string}
  */
 function withoutDeliveryLines(text) {
-  return String(text || '')
-    .replace(/^[ \t]*`?MEDIA:[ \t]*[^\s"'`<>|]+`?[ \t]*$/gm, '')
+  const src = String(text || '')
+  let out = ''
+  let last = 0
+  for (const ref of deliveryRefs(src)) {
+    // Take any markdown wrapper that immediately surrounds the reference with it.
+    const wrap = src.slice(Math.max(0, ref.start - 2), ref.start) === '**' && src.slice(ref.end, ref.end + 2) === '**' ? 2 : 0
+    out += src.slice(last, ref.start - wrap)
+    last = ref.end + wrap
+  }
+  out += src.slice(last)
+  return out
+    .replace(/^[ \t]*(?:[-*+][ \t]*)?`{0,3}\*{0,2}`{0,3}[ \t]*$/gm, '') // a line/bullet left holding nothing
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
