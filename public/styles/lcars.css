@@ -1126,6 +1126,42 @@ html, body {
 .sfx__vol { width: 76px; height: 4px; accent-color: var(--gold); background: transparent; cursor: pointer; }
 .sfx__vol:disabled { opacity: 0.4; cursor: default; }
 
+/* Sound console (Systems view) — per-event cue picker + tone bank. Reuses the
+   LCARS idiom: left-accent pills, rounded-right shapes, gold = chosen. */
+.sbank { padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
+.sbank__hint { color: var(--text-dim); font-size: 12px; max-width: 900px; }
+.sbank__group { display: flex; gap: 12px; align-items: flex-start; }
+.sbank__glabel {
+  flex: none; width: 112px; padding-top: 5px;
+  font-family: var(--font-display); font-size: 11px; letter-spacing: 0.16em;
+  text-transform: uppercase; color: var(--mauve);
+}
+.sbank__events { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.sbank__row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.sbank__ev {
+  flex: none; width: 128px; font-size: 12px; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--gold);
+}
+.sbank__opts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sbank__opt,
+.sbank__cue {
+  appearance: none; cursor: pointer; font: inherit; font-size: 12px;
+  background: var(--panel-2); color: var(--text-dim);
+  border: 1px solid #2a2a45; border-left: 4px solid var(--mauve);
+  padding: 5px 12px 5px 9px; border-radius: 3px 14px 14px 3px;
+  transition: filter 0.12s, color 0.12s, background 0.12s, border-color 0.12s;
+}
+.sbank__opt:hover,
+.sbank__cue:hover { filter: brightness(1.25); color: var(--text); }
+.sbank__opt.on { background: var(--gold); color: var(--ink); border-left-color: var(--orange); }
+.sbank__bank { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.sbank__bank--legacy .sbank__cue { border-left-color: #3a3a55; }
+@media (max-width: 640px) {
+  .sbank__group { flex-direction: column; gap: 6px; }
+  .sbank__glabel { width: auto; padding-top: 0; }
+  .sbank__ev { width: 100%; }
+}
+
 /* LCARS on-screen keypad (tablets) — a touch keypad drawn from LCARS
    primitives, for iOS/Android where the OS keyboard itself cannot be themed.
    Docked in the composer, toggled by the composer's "Keypad" control. */
