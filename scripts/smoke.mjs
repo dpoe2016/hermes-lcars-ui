@@ -185,6 +185,36 @@ try {
   check('GET /styles/lcars.css serves stylesheet', css.status === 200 && css.body.includes('--lcars-black'))
   check('stylesheet keeps no remote font import', !css.body.includes('fonts.googleapis.com'))
 
+  // ── delivered-file references (the chip parser must survive real paths) ────
+  // The parser is plain JS with no DOM dependency, so slice it out of the module
+  // and exercise it: a delivery path with a space used to be cut in half, which
+  // pointed the chip at a folder and left the raw `MEDIA:` line in the chat.
+  {
+    const src = fs.readFileSync(path.join(root, 'public', 'js', 'app.js'), 'utf8')
+    const from = src.indexOf('const DELIVERED_FILE_RE')
+    const to = src.indexOf('\nfunction fileIconForName')
+    check('app.js exposes the delivery parser', from > 0 && to > from)
+    const parser = /** @type {any} */ (new Function(
+      src.slice(from, to) + '\nreturn { deliveredFiles, withoutDeliveryLines }',
+    ))()
+    const paths = (/** @type {string} */ t) => /** @type {{ path: string }[]} */(parser.deliveredFiles(t)).map((f) => f.path)
+    const spacey = '/home/dirk/Obsidian/Vault/Work/2026-12-04 - LBS BC-Supplier/Report final.pdf'
+    check('a delivery path with spaces stays whole', paths(`MEDIA:${spacey}`)[0] === spacey, paths(`MEDIA:${spacey}`)[0])
+    check('a bold-wrapped delivery keeps no asterisks', paths(`**MEDIA:/tmp/a b/Report.pdf**`)[0] === '/tmp/a b/Report.pdf')
+    check('prose after a path is not swallowed', paths('MEDIA:~/.hermes/x.png siehst du oben')[0] === '~/.hermes/x.png')
+    check('a mid-sentence reference still yields its chip',
+      paths('- **Telegramm:** MEDIA:~/.hermes/scratch/send.pdf')[0] === '~/.hermes/scratch/send.pdf')
+    const shown = parser.withoutDeliveryLines('Bereit:\n\n- **Telegramm:** MEDIA:~/.hermes/scratch/send.pdf\n\nDanach weiter.')
+    check('the raw reference leaves the display text only',
+      !/MEDIA:/.test(shown) && shown.includes('- **Telegramm:**') && shown.endsWith('Danach weiter.'), JSON.stringify(shown))
+    check('a bold-wrapped reference takes its asterisks with it',
+      parser.withoutDeliveryLines('Fertig.\n\n**MEDIA:/tmp/a b/R.pdf**') === 'Fertig.', JSON.stringify(parser.withoutDeliveryLines('Fertig.\n\n**MEDIA:/tmp/a b/R.pdf**')))
+    check('a prose mention of the token makes no chip', paths('die rohe `MEDIA:`-Zeile bleibt').length === 0)
+    const demoText = 'Delivered files:\nMEDIA:library/reports/status-report.md\nMEDIA:library/flight-manual.pdf'
+    check('one chip per delivery line', paths(demoText).length === 2 && paths(demoText)[1] === 'library/flight-manual.pdf')
+    check('the delivery lines leave the displayed body', !/MEDIA:/.test(parser.withoutDeliveryLines(demoText)))
+  }
+
   const fontsCss = await get(plain.base, '/styles/fonts.css')
   check('GET /styles/fonts.css serves local @font-face', fontsCss.status === 200 && fontsCss.body.includes('@font-face') && fontsCss.body.includes("'Antonio'"))
   const fontFile = (fontsCss.body.match(/url\((\.\.\/fonts\/[^)]+\.woff2)\)/) || [])[1]
