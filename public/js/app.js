@@ -2,7 +2,7 @@
 import { GatewayClient } from './rpc.js'
 import { DEMO, DEMO_FILES, DEMO_FILES_ROOT, DEMO_FILE_TEXT, DEMO_PNG, DEMO_PDF } from './demo.js'
 // @ts-ignore -- temporary cache-bust query for the live bridge (it sends no ETag)
-import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxSetEnabled, sfxVolume, sfxSetVolume } from './sound.js?v=8'
+import { sfxPlay, sfxUnlock, sfxEnabled, sfxToggle, sfxSetEnabled, sfxVolume, sfxSetVolume, sfxCuePlay, sfxCueList, sfxEventList, sfxSetPick, sfxResetPicks } from './sound.js?v=9'
 import {
   $, $$, h, esc, markdown, fmtClock, fmtDate, stardate, relTime, timeOf, shortId, autoGrow, copy,
 } from './util.js'
@@ -2897,6 +2897,50 @@ async function performDeleteSession(s) {
 }
 
 /**
+ * The sound console: every event with its cue options — click a pill to hear
+ * that cue and make it the event's tone — plus the whole tone bank for free
+ * auditioning. Picks persist in localStorage (sound.js) and survive a reload.
+ * @returns {HTMLElement}
+ */
+function soundBank() {
+  const events = h('div', { class: 'sbank__events' })
+  for (const ev of sfxEventList()) {
+    const opts = h('div', { class: 'sbank__opts' })
+    for (const o of ev.options) {
+      const btn = h('button', {
+        class: `sbank__opt${o.id === ev.pick ? ' on' : ''}`,
+        type: 'button',
+        title: o.note,
+        onclick: () => {
+          sfxSetPick(ev.id, o.id)
+          sfxCuePlay(o.id)
+          opts.querySelectorAll('.sbank__opt').forEach((b) => b.classList.toggle('on', b === btn))
+        },
+      }, o.label)
+      opts.append(btn)
+    }
+    events.append(h('div', { class: 'sbank__row' }, h('span', { class: 'sbank__ev' }, ev.label), opts))
+  }
+  /** @param {string} group */
+  const bankOf = (group) => {
+    const box = h('div', { class: 'sbank__bank' })
+    for (const c of sfxCueList()) {
+      if (c.group !== group) continue
+      box.append(h('button', {
+        class: 'sbank__cue', type: 'button', title: c.note, onclick: () => sfxCuePlay(c.id),
+      }, c.label))
+    }
+    return box
+  }
+  return h('div', { class: 'sbank' },
+    h('div', { class: 'sbank__hint' }, 'Pick the tone each event plays; click any pill or cue to hear it. The classic voices are synthesized reconstructions — nothing sampled from the shows.'),
+    h('div', { class: 'sbank__group' }, h('span', { class: 'sbank__glabel' }, 'Events'), events),
+    h('div', { class: 'sbank__group' }, h('span', { class: 'sbank__glabel' }, 'Tone bank'), bankOf('classic')),
+    h('div', { class: 'sbank__group' }, h('span', { class: 'sbank__glabel' }, 'Previous tones'), bankOf('legacy')),
+  )
+}
+
+/**
  * A collapsible Systems panel: the bar's tag pill is the toggle (click it to
  * fold the body away), and the folded state is remembered in
  * `state.systemsCollapsed` so it survives a view re-render or the 5s refresh.
@@ -2976,6 +3020,7 @@ function renderSystems(main) {
       h('button', { class: 'btn btn--sm btn--blue', onclick: renderStats }, 'Load stats'),
     ),
     sysPanel('status', 'Systems status', [], [h('span', { class: 'panel__label' }, st.connection || 'local')], wrap, 'flex:none'),
+    sysPanel('audio', 'Sound console', [], [h('button', { class: 'btn btn--sm btn--ghost', onclick: () => { sfxResetPicks(); renderView() } }, 'Reset tones')], soundBank(), 'flex:none'),
     sysPanel('cron', 'Cron jobs', [], [h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadCronJobs() }, 'Refresh')], h('div', { class: 'cronlist', id: 'cron-list' }, 'loading…'), 'flex:none; max-height:240px'),
     sysPanel('log', 'Hermes log', [logSelect], [h('button', { class: 'btn btn--sm btn--ghost', onclick: () => loadHermesLog() }, 'Refresh')], h('div', { class: 'syslog', id: 'sys-log' }, 'loading…'), 'flex:1; min-height:0'),
   )
