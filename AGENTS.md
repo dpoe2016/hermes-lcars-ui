@@ -188,6 +188,32 @@ those checks passing when you touch the gate.
 Supplying `--tls-cert`/`--tls-key` (or `HERMES_UI_TLS_CERT`/`_KEY`) enables TLS on
 its own; `--tls` is only the "no cert given, generate a self-signed one" switch.
 
+## Showing a file in the host's file manager (`POST /__ui/open`)
+"Open the file link in the Finder/Explorer" cannot be done by the page: the console is
+viewed from another machine (iPad/Mac) than the one the files live on, and a browser
+cannot reach the viewer's file manager. So the bridge does it on ITS host:
+`POST /__ui/open {path}` spawns the platform opener — Finder `open -R`, Explorer
+`/select,`, else `xdg-open <containing dir>` — and the UI labels the control with the
+host's own name for it (`hostOpenerName()`: Finder/Explorer/Files).
+- Label and reachability travel in the injected bootstrap (`fileOpen`, `opener`);
+  `app.js` reads them into `const hostOpener` and renders the control only when it is
+  non-empty. A bridge that predates the endpoint sends no `fileOpen`, so the control
+  stays hidden instead of offering a button that 404s — never hardcode the label.
+- Where it appears: a second segment on each chat file chip (`.filechip-set` +
+  `.filechip__reveal`; the chip itself stays the preview target) and a
+  `Show in <host>` button in `paintPreview`'s action row, which covers BOTH the Files
+  view and the Comms preview pane.
+- `--no-file-open` / `HERMES_UI_FILE_OPEN=0` refuses the endpoint (403) and hides the
+  control; `--opener` / `HERMES_UI_OPENER` replaces the command and keeps the platform
+  argument shape — that is what `scripts/smoke.mjs` uses (a script recording its argv),
+  so `npm test` never launches a real file manager on the machine running it.
+- The path is the only client input that reaches a spawned process: absolute,
+  control-character-free, must exist (`statSync`), and passed as one argv element (no
+  shell). Keep those checks if you touch the handler.
+- It lives in `server/bridge.mjs`, so it is NOT live until the bridge restarts: merging
+  plus a `?v=` bump delivers only the client half, and until the restart the control
+  stays hidden (by design, see the bootstrap note above).
+
 ## Conventions
 
 - **Always work in a feature or fix branch — never commit to `main` directly.** Every

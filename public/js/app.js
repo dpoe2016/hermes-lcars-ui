@@ -16,6 +16,14 @@ const boot = window.__HERMES_UI__ || null // injected by the bridge
 const managed = Boolean(boot)
 const demo = new URLSearchParams(location.search).has('demo') || Boolean(window.__HERMES_UI_DEMO__)
 
+// The file manager of the machine that runs the bridge (Finder / Explorer /
+// Files), or '' when it cannot be reached: a browser page cannot open the
+// Finder of the machine it is *viewed* on, so the click is handed to the bridge.
+// Direct mode has no bridge, and a bridge older than the /__ui/open endpoint
+// sends no `fileOpen` — both leave this empty, which hides the control instead
+// of failing on click.
+const hostOpener = demo ? 'Files' : String((boot && boot.fileOpen && boot.opener) || '')
+
 const cfg = {
   gateway: localStorage.getItem('hermes.gateway') || (boot ? location.origin : 'http://127.0.0.1:9119'),
   token: localStorage.getItem('hermes.token') || window.__HERMES_SESSION_TOKEN__ || '',
@@ -953,14 +961,42 @@ function fileIconForName(name) {
  */
 function msgFiles(files) {
   return h('div', { class: 'msg__files' },
-    ...files.map((f) => h('button', {
-      class: 'filechip', title: f.path, onclick: () => openCommsPreview(f),
-    },
-      h('span', { class: 'filechip__icon', html: fileIconForName(f.name) }),
-      h('span', { class: 'filechip__name' }, f.name),
-      h('span', { class: 'filechip__act' }, 'Preview'),
+    ...files.map((f) => h('span', { class: 'filechip-set' },
+      h('button', {
+        class: 'filechip', title: f.path, onclick: () => openCommsPreview(f),
+      },
+        h('span', { class: 'filechip__icon', html: fileIconForName(f.name) }),
+        h('span', { class: 'filechip__name' }, f.name),
+        h('span', { class: 'filechip__act' }, 'Preview'),
+      ),
+      // A second, separate target: the chip previews in the console, this shows
+      // the file in the host's file manager (a different machine — see below).
+      hostOpener ? h('button', {
+        class: 'filechip__reveal', title: `Show in ${hostOpener}`, 'aria-label': `Show in ${hostOpener}`,
+        onclick: () => openInHost(f.path),
+      },
+        h('span', { class: 'filechip__reveal-icon', html: SVG_FOLDER_OPEN }),
+        h('span', { class: 'filechip__reveal-label' }, hostOpener),
+      ) : null,
     )),
   )
+}
+
+/**
+ * Show a file in the file manager of the machine the BRIDGE runs on
+ * (`POST /__ui/open`). The browser cannot reach the viewer's own Finder/Explorer,
+ * so this is what "open the file link in the Finder" can actually mean: the
+ * bridge spawns the platform opener (Finder `open -R`, Explorer `/select,`,
+ * else `xdg-open`) with the path.
+ * @param {string} path
+ */
+async function openInHost(path) {
+  if (!hostOpener) { toast('No host file manager for this connection', 'err'); return }
+  if (demo) { toast('Demo mode — the bridge is not running', ''); return }
+  try {
+    const res = await api('/__ui/open', { method: 'POST', body: JSON.stringify({ path }) })
+    toast(`Opened in ${res && res.opener ? res.opener : hostOpener}`, 'ok')
+  } catch (err) { toast(`${hostOpener}: ${errMsg(err)}`, 'err') }
 }
 
 /**
@@ -3515,6 +3551,8 @@ const SVG_CHAT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const SVG_BOLT = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>'
 const SVG_GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.4 5.4l2.1 2.1M16.5 16.5l2.1 2.1M18.6 5.4l-2.1 2.1M7.5 16.5l-2.1 2.1"/></svg>'
 const SVG_SPK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h3l5-4v14l-5-4H4z" fill="currentColor" stroke="none"/><path d="M15 8.5a4.5 4.5 0 0 1 0 7"/><path d="M17.6 6a8 8 0 0 1 0 12"/></svg>'
+// Folder with an arrow out: "hand this file to the host's file manager".
+const SVG_FOLDER_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h3.5l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16.5V11"/><path d="M9.4 13.4 12 10.8l2.6 2.6"/></svg>'
 
 /**
  * @param {FsEntry} e
@@ -3608,6 +3646,9 @@ function paintPreview(box, p, emptyText = 'Select a file to preview.') {
     h('div', { class: 'filepreview__acts' },
       h('button', { class: 'btn btn--sm btn--blue', onclick: () => downloadDataUrl(p.dataUrl, p.name) }, 'Download'),
       h('button', { class: 'btn btn--sm btn--ghost', onclick: () => copy(p.path) }, 'Copy path'),
+      // Same action as a chat file chip's reveal segment: hand the file to the
+      // file manager of the machine the bridge runs on.
+      hostOpener ? h('button', { class: 'btn btn--sm btn--ghost', title: `Show in ${hostOpener}`, onclick: () => openInHost(p.path) }, `Show in ${hostOpener}`) : null,
     ),
   )
   if (p.mime.startsWith('image/')) box.append(h('img', { class: 'filepreview__img', src: p.dataUrl, alt: p.name }))

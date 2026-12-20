@@ -4,6 +4,10 @@
 interface BootstrapConfig {
   backend: string
   managed: boolean
+  /** Whether the bridge can show a file in the host's own file manager. */
+  fileOpen?: boolean
+  /** What that file manager is called on the host: Finder / Explorer / Files. */
+  opener?: string
 }
 
 interface HermesStatus {

@@ -25,7 +25,9 @@
  *
  * Env equivalents: HERMES_BACKEND_URL, HERMES_SESSION_TOKEN, HERMES_UI_PORT,
  * HERMES_UI_HOST, HERMES_UI_ACCESS_CODE, HERMES_UI_TLS, HERMES_UI_TLS_CERT,
- * HERMES_UI_TLS_KEY, HERMES_UI_TLS_DIR (where the auto self-signed cert is kept).
+ * HERMES_UI_TLS_KEY, HERMES_UI_TLS_DIR (where the auto self-signed cert is kept),
+ * HERMES_UI_FILE_OPEN (0 = refuse to show files in the host's file manager; see
+ * `--no-file-open`), HERMES_UI_OPENER.
  */
 
 import http from 'node:http'
@@ -111,6 +113,16 @@ const DEV = has('dev')
 // quiet; `--verbose` / HERMES_UI_VERBOSE=1 traces every request and why the gate
 // admitted or refused it (the usual reason a login page "does not appear").
 const VERBOSE = has('verbose') || process.env.HERMES_UI_VERBOSE === '1'
+
+// Serving a file reference to the HOST's own file manager. A browser page cannot
+// reach the Finder/Explorer of the machine it is viewed on, so "open this file in
+// the file manager" is answered by the bridge running the platform opener on the
+// machine the bridge runs on (POST /__ui/open). On by default; a deployment that
+// must not launch anything can turn it off with `--no-file-open` /
+// HERMES_UI_FILE_OPEN=0. `--opener`/HERMES_UI_OPENER replaces the command while
+// keeping the platform's argument shape (used by the smoke test).
+const FILE_OPEN = !has('no-file-open') && process.env.HERMES_UI_FILE_OPEN !== '0'
+const OPENER = args.opener || process.env.HERMES_UI_OPENER || ''
 
 // TLS options (needed for microphone / voice input on non-loopback origins).
 // Supplying a certificate/key IS a request for TLS: the documented
@@ -282,6 +294,78 @@ const UNAUTHORIZED = { 'www-authenticate': 'Basic realm="LCARS Operator Console"
  */
 function wantsHtml(req) {
   return req.method === 'GET' && String(req.headers.accept || '').includes('text/html')
+}
+
+/**
+ * What the host's file manager is called there — the label the console shows on
+ * its "open in …" control. @returns {string}
+ */
+function hostOpenerName() {
+  return process.platform === 'darwin' ? 'Finder' : process.platform === 'win32' ? 'Explorer' : 'Files'
+}
+
+/**
+ * The platform command that SHOWS a file in the host's file manager (with the
+ * file selected where the platform has such a verb), or opens the containing
+ * folder. Arguments are passed as an argv array to `spawn`, never through a
+ * shell, so a path with shell metacharacters cannot become a command.
+ * @param {string} target absolute path that exists
+ * @param {boolean} isDirectory
+ * @returns {{ cmd: string, args: string[] }}
+ */
+function revealCommand(target, isDirectory) {
+  if (process.platform === 'darwin') return { cmd: 'open', args: ['-R', target] }
+  if (process.platform === 'win32') return { cmd: 'explorer', args: [`/select,${target}`] }
+  // Linux desktops have no "select this file" verb; the file manager is handed
+  // the file itself (a file manager opens the containing folder with it
+  // selected) or the directory when the path already is one.
+  return { cmd: 'xdg-open', args: [isDirectory ? target : path.dirname(target)] }
+}
+
+/**
+ * Show a file in the HOST's file manager: `POST /__ui/open` with `{"path": …}`.
+ * Sits behind the same access gate as every other request, and answers JSON.
+ * @param {http.IncomingMessage} req
+ * @param {http.ServerResponse} res
+ */
+async function handleOpen(req, res) {
+  /**
+   * @param {number} code
+   * @param {Record<string, unknown>} body
+   */
+  const json = (code, body) => {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      .end(JSON.stringify(body))
+  }
+  if (!FILE_OPEN) return json(403, { error: 'file_open_disabled', detail: 'file opening is disabled on this bridge' })
+  /** @type {{ path?: unknown }} */
+  let body = {}
+  try { body = JSON.parse(await readBody(req) || '{}') } catch { body = {} }
+  const target = typeof body.path === 'string' ? body.path.trim() : ''
+  // The path is handed to a spawned process: require an absolute, control-free
+  // path that exists, so the endpoint can never be aimed at a flag or a glob.
+  if (!target || target.length > 4096 || /[\u0000-\u001f]/.test(target) || !path.isAbsolute(target)) {
+    return json(400, { error: 'invalid_path', detail: 'an absolute filesystem path is required' })
+  }
+  /** @type {boolean} */
+  let isDirectory
+  try { isDirectory = fs.statSync(target).isDirectory() } catch { return json(404, { error: 'not_found', detail: target }) }
+  const { cmd, args } = revealCommand(target, isDirectory)
+  const binary = OPENER || cmd
+  try {
+    const child = spawn(binary, args, { stdio: 'ignore', detached: true })
+    await new Promise((resolve, reject) => {
+      child.once('error', reject)
+      child.once('spawn', resolve)
+    })
+    child.unref()
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err)
+    log(C.red(`cannot show ${target} in ${binary}: `) + detail)
+    return json(502, { error: 'open_failed', detail })
+  }
+  debug(`open: ${hostOpenerName()} ← ${binary} ${args.join(' ')}`)
+  json(200, { ok: true, opener: hostOpenerName(), target })
 }
 
 /**
@@ -652,7 +736,11 @@ function serveStatic(req, res, nonce) {
  * @param {Buffer} html
  */
 function injectBootstrap(html) {
-  const cfg = JSON.stringify({ backend: backendOrigin, managed: Boolean(child) })
+  // `fileOpen`/`opener` tell the console whether this bridge can show a file in
+  // the host's file manager and what it is called there; a bridge that predates
+  // the endpoint leaves them out, so the control stays hidden instead of
+  // failing on click.
+  const cfg = JSON.stringify({ backend: backendOrigin, managed: Boolean(child), fileOpen: FILE_OPEN, opener: hostOpenerName() })
   return html
     .toString()
     // Cache-bust local href/src (relative or root-absolute); skip external/data/anchors.
@@ -801,6 +889,8 @@ function handleRequest(req, res) {
   if (ACCESS_CODE) {
     res.setHeader('set-cookie', `${COOKIE_NAME}=${COOKIE_VALUE}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`)
   }
+  // Show a file in the host's file manager (behind the gate, like everything else).
+  if (req.method === 'POST' && req.url === '/__ui/open') return void handleOpen(req, res)
   // Proxied responses are backend subresources (JSON, assets, plugin files) —
   // they keep the baseline headers but not the document CSP, which belongs to
   // the bridge-served HTML and could break a plugin that ships its own inline

@@ -39,6 +39,13 @@ This project is a **local operator interface** for a Hermes agent gateway.
   no third-party origin.
 - In `--spawn` mode a random session token is generated per run and passed to the
   spawned headless `hermes serve` gateway; it is never written to the page.
+- `POST /__ui/open` (the console's "show this file in Finder / Explorer / Files"
+  action) makes the bridge **start a process on its own host** on behalf of a gated
+  client. It is behind the same gate as every other request, refuses anything but an
+  absolute, control-character-free path that exists, and passes the path as a single
+  `spawn` argv element (never a shell string), so the path cannot become a command,
+  flag or glob. Deployments that must not launch anything set `--no-file-open` /
+  `HERMES_UI_FILE_OPEN=0`, which also hides the controls.
 
 If you find a way to leak the token, escape the `/api` proxy boundary, or reach
 the interface from off-host by default, that is a security issue — please report

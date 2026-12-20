@@ -63,6 +63,15 @@ async function get(base, pathname, opts = {}) {
   return { status: res.status, type: res.headers.get('content-type') || '', location: res.headers.get('location') || '', cookie: res.headers.get('set-cookie') || '', gate: res.headers.get('x-lcars-gate') || '', headers: res.headers, body: await res.text() }
 }
 
+/** POST JSON and read the JSON reply (status + parsed body). */
+async function postJson(/** @type {string} */ base, /** @type {string} */ pathname, /** @type {unknown} */ payload) {
+  const res = await fetch(base + pathname, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+  /** @type {any} */
+  let body = {}
+  try { body = await res.json() } catch { /* non-JSON reply */ }
+  return { status: res.status, body }
+}
+
 /** @type {string[]} */
 const tmpDirs = []
 
@@ -223,6 +232,50 @@ try {
 
   const authed = await get(g, '/', { headers: { cookie, accept: 'text/html' } })
   check('GET / with the gate cookie serves the console', authed.status === 200 && authed.body.includes('__HERMES_UI__'))
+
+  // ── showing a file in the HOST's file manager (POST /__ui/open) ────────────
+  // The platform opener is replaced by a script that records its argv, so the
+  // check drives the real spawn path without launching a file manager on the
+  // machine running the tests.
+  const openDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lcars-smoke-open-'))
+  tmpDirs.push(openDir)
+  const argvFile = path.join(openDir, 'argv.txt')
+  const fakeOpener = path.join(openDir, 'opener.sh')
+  fs.writeFileSync(fakeOpener, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvFile}'\n`, { mode: 0o755 })
+  const openTarget = path.join(openDir, 'delivered.txt')
+  fs.writeFileSync(openTarget, 'hello from the smoke test\n')
+  /** What the platform opener must receive for that file. */
+  const expectedArg = process.platform === 'darwin' ? openTarget
+    : process.platform === 'win32' ? `/select,${openTarget}`
+      : path.dirname(openTarget) // Linux: the containing folder (no select verb)
+  const openBridge = startBridge(['--opener', fakeOpener])
+  check('opener bridge listens', await waitUp(openBridge.base))
+
+  const openIndex = await get(openBridge.base, '/')
+  check('bootstrap advertises the host file manager', openIndex.body.includes('"fileOpen":true') && /"opener":"(Finder|Explorer|Files)"/.test(openIndex.body))
+
+  const rel = await postJson(openBridge.base, '/__ui/open', { path: 'relative/path.txt' })
+  check('POST /__ui/open refuses a relative path', rel.status === 400 && rel.body.error === 'invalid_path')
+  const ctl = await postJson(openBridge.base, '/__ui/open', { path: `${openDir}/bad\npath.txt` })
+  check('POST /__ui/open refuses a control character in the path', ctl.status === 400 && ctl.body.error === 'invalid_path')
+  const nf = await postJson(openBridge.base, '/__ui/open', { path: path.join(openDir, 'missing.txt') })
+  check('POST /__ui/open answers 404 for a missing file', nf.status === 404 && nf.body.error === 'not_found')
+
+  const opened = await postJson(openBridge.base, '/__ui/open', { path: openTarget })
+  await sleep(300)
+  check('POST /__ui/open spawns the opener and reports ok', opened.status === 200 && opened.body.ok === true, `status ${opened.status}`)
+  const argv = fs.existsSync(argvFile) ? fs.readFileSync(argvFile, 'utf8').trim() : ''
+  check('the reveal command receives the platform-shaped path', argv.includes(expectedArg), argv.split('\n').join(' ') || 'nothing recorded')
+
+  const offBridge = startBridge(['--no-file-open'])
+  check('file-open-off bridge listens', await waitUp(offBridge.base))
+  const offIndex = await get(offBridge.base, '/')
+  check('a bridge with file opening off advertises it', offIndex.body.includes('"fileOpen":false'))
+  const refused = await postJson(offBridge.base, '/__ui/open', { path: openTarget })
+  check('--no-file-open refuses the endpoint', refused.status === 403 && refused.body.error === 'file_open_disabled')
+
+  const gatedOpen = await fetch(g + '/__ui/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: openTarget }) })
+  check('POST /__ui/open sits behind the access gate', gatedOpen.status === 401)
 
   // ── verbose tracing: the gate path is observable on stdout ─────────────────
   const vcode = 'trace-code-9f3a'
