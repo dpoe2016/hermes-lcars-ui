@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.3] - 2026-12-20
+
+### Added
+
+- Show file links in the host's file manager (#113)
+
+### Changed
+
+- Serve manifest, SW and icon assets without auth gate (#112)
+
 ## [1.6.2] - 2026-12-13
 
 ### Added
@@ -361,7 +371,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.2...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.3...HEAD
+[1.6.3]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.5.17...v1.6.0
