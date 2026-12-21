@@ -310,6 +310,13 @@ html, body {
 .chip.err { color: var(--red); }
 .chip.lav { color: var(--lavender); }
 
+/* A chip that acts as a button (the per-channel model control): same look plus a
+   caret and a hover affordance, so it reads as clickable. */
+button.chip { background: none; font-family: inherit; }
+.chip--act { cursor: pointer; }
+.chip--act:hover { color: var(--gold); border-color: var(--gold); }
+.chip--act::after { content: ' ▾'; }
+
 /* ── Panels ────────────────────────────────────────────────────────────── */
 .panel {
   background: linear-gradient(180deg, var(--panel-2), var(--panel));
@@ -753,6 +760,14 @@ html, body {
 .modelbtn { font-family: var(--font-mono); font-size: 11px; color: var(--text); background: #14142a; border: 1px solid #2a2a44; border-radius: 999px; padding: 3px 10px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modelbtn:hover { border-color: var(--gold); color: var(--gold); }
 .modelbtn.cur { background: var(--gold); color: var(--ink); border-color: var(--gold); }
+
+/* Model picker dialog (the Comms header's channel-model chip): the same
+   .model/.model__grid idiom, with the model rows shown expanded and inert. */
+.modelpick { display: flex; flex-direction: column; }
+.modelpick__hint { margin: 0 0 8px; color: var(--text-dim); font-size: 12px; line-height: 1.5; }
+.modelpick .model { cursor: default; }
+.modelpick .model:hover { background: none; }
+.modelpick .model__grid { padding-left: 0; }
 .chip.cur { background: var(--gold); color: var(--ink); border-color: var(--gold); }
 .badge { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; padding: 2px 8px; border-radius: 8px; border: 1px solid currentColor; color: var(--green); flex: none; }
 .badge.current { color: var(--ink); background: var(--gold); border-color: var(--gold); }
