@@ -3238,12 +3238,19 @@ async function selectModel(slug, model) {
     }
     if (res && res.ok === false) { toast(`Model unchanged: ${res.detail || res.message || 'refused'}`, 'err'); return }
 
-    // 2. Hot-swap the live channel so the current chat switches too.
+    // 2. Hot-swap the live channel too — the same session-scoped `session.mutate`
+    //    the Comms chip uses. (`slash.exec '/model …'` is refused: /model is a
+    //    client-held view control on the gateway.)
     if (state.sessionId) {
       try {
-        const r = await gw.request('slash.exec', { session_id: state.sessionId, command: `/model ${model} --provider ${slug}` }, 120_000)
-        const out = (r && r.output ? String(r.output).trim().split('\n')[0] : '')
-        toast(out || `Model switched: ${model}`, 'ok')
+        const r = await mutateSessionModel(state.sessionId, slug, model)
+        if (r && r.status === 'confirmation_required') {
+          toast(`Saved as default; the open channel needs confirming: ${r.confirm_message || model}`, 'err')
+        } else if (r && r.status === 'deferred') {
+          toast(`Default model → ${model} (new channels); the open channel picks it up on the next turn`, 'ok')
+        } else {
+          toast(r && r.note ? String(r.note) : `Model switched: ${(r && r.model) || model}`, 'ok')
+        }
       } catch (e) {
         toast(`Saved as default; live switch failed: ${errMsg(e)}`, 'err')
       }
@@ -3307,15 +3314,64 @@ async function openChannelModel() {
 
 let switchingChannelModel = false
 /**
- * Switch ONLY the open channel's model — session-scoped `/model`, the counterpart
- * of `selectModel` in the Models view (which also writes the global default).
+ * The CAS tuple (revision + execution_generation) every `session.mutate` is fenced
+ * with, read off a fresh `session.resume`.
+ * @param {string} sid
+ */
+async function readCasTuple(sid) {
+  const snap = await gw.request('session.resume', { session_id: sid })
+  const revision = snap && snap.revision
+  const generation = snap && snap.execution_generation
+  if (!Number.isSafeInteger(revision) || !Number.isSafeInteger(generation)) {
+    throw new Error('session identity unavailable')
+  }
+  return { revision, generation }
+}
+
+function rndId() {
+  try { return crypto.randomUUID() } catch { return `lcars-${Date.now()}-${Math.random().toString(16).slice(2)}` }
+}
+
+/**
+ * One revision-fenced `session.mutate` (`operation: 'model'`) — the canonical
+ * session-scoped model switch. NOTE: `/model` is a CLIENT command on the gateway
+ * (a view control the TUI owns), so `slash.exec '/model …'` is refused with
+ * `unsupported_command`; `session.mutate` is the verb that really switches a
+ * session's route. The owner may answer `confirmation_required` (guarded target:
+ * cost / data policy / large context) — then nothing was written and the caller
+ * re-sends ONCE with the owner's one-time `confirm` token.
+ * @param {string} sid
+ * @param {string} slug
+ * @param {string} model
+ * @param {string} [confirm]
+ */
+async function mutateSessionModel(sid, slug, model, confirm) {
+  const { revision, generation } = await readCasTuple(sid)
+  /** @type {Record<string, any>} */
+  const payload = { model }
+  if (slug) payload.provider = slug
+  if (confirm) payload.confirm = confirm
+  return gw.request('session.mutate', {
+    session_id: sid,
+    request_id: rndId(),
+    expected_revision: revision,
+    expected_generation: generation,
+    operation: 'model',
+    payload,
+  }, 120_000)
+}
+
+/**
+ * Switch ONLY the open channel's model — session-scoped `session.mutate`, the
+ * counterpart of `selectModel` in the Models view (which also writes the global
+ * default).
  * @param {string} slug
  * @param {string} model
  * @param {any} [scrim]
+ * @param {string} [confirm]
  */
-async function selectChannelModel(slug, model, scrim) {
+async function selectChannelModel(slug, model, scrim, confirm) {
   if (switchingChannelModel) return
-  if (state.streaming) { toast('Channel is transmitting — try again when idle', 'err'); return }
   if (demo) {
     state.info = { ...(state.info || {}), model, provider: slug }
     paintModel()
@@ -3324,16 +3380,44 @@ async function selectChannelModel(slug, model, scrim) {
     return
   }
   if (!state.sessionId) { toast('No channel is open — create one first', 'err'); return }
+  const apply = (/** @type {string} */ m, /** @type {string} */ p) => {
+    state.info = { ...(state.info || {}), model: m, provider: p }
+    paintModel()
+  }
   switchingChannelModel = true
   try {
-    const r = await gw.request('slash.exec', { session_id: state.sessionId, command: `/model ${model} --provider ${slug}` }, 120_000)
-    const out = (r && r.output ? String(r.output).trim().split('\n')[0] : '')
-    state.info = { ...(state.info || {}), model, provider: slug }
-    paintModel()
-    toast(out || `Channel model → ${model}`, 'ok')
+    let res = await mutateSessionModel(state.sessionId, slug, model, confirm)
+    // A guarded target: the owner wrote nothing and handed back a one-time token.
+    if (res && res.status === 'confirmation_required') {
+      // A confirmed re-send refused again (a turn or another switch landed first): report, never re-ask.
+      if (confirm) { toast('Model unchanged: the owner refused it again', 'err'); return }
+      if (!res.confirm) { toast('Model unchanged: the owner refused it', 'err'); return }
+      switchingChannelModel = false
+      // The picker folds away behind the confirm dialog — one dialog at a time.
+      if (scrim) scrim.remove()
+      confirmModal('Switch model anyway',
+        res.confirm_message || `${res.target_model || model} may be expensive. Switch this channel to it?`,
+        'Switch anyway',
+        () => { void selectChannelModel(slug, res.target_model || model, undefined, res.confirm) })
+      return
+    }
+    if (res && res.status === 'deferred') {
+      // A turn is running: the owner keeps the pick for the next turn.
+      apply(res.model || model, res.provider || slug)
+      toast(`${res.model || model} queued — a turn is running, it applies on the next one`, 'ok')
+      if (scrim) scrim.remove()
+      return
+    }
+    apply((res && res.model) || model, (res && res.provider) || slug)
+    toast(res && res.note ? String(res.note) : `Channel model → ${(res && res.model) || model}`, 'ok')
     if (scrim) scrim.remove()
   } catch (e) {
-    toast(`Could not switch channel model: ${errMsg(e)}`, 'err')
+    const refusal = /** @type {any} */ (e)
+    if (refusal && refusal.data && refusal.data.reason === 'revision_conflict') {
+      toast('Channel changed while switching — try again', 'err')
+    } else {
+      toast(`Could not switch channel model: ${errMsg(e)}`, 'err')
+    }
   } finally {
     switchingChannelModel = false
   }
