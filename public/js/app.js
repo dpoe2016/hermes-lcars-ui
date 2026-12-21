@@ -1650,7 +1650,7 @@ function strap(title, crumb, ...right) {
 function renderComms(main) {
   main.append(
     strap('Comms', 'Subspace channel · text', 
-      h('span', { class: 'chip lav', id: 'comms-model' }, state.info?.model || '—'),
+      h('button', { class: 'chip lav chip--act', id: 'comms-model', type: 'button', title: 'Change the model for this channel', onclick: openChannelModel }, state.info?.model || '—'),
       h('button', { class: 'btn btn--sm btn--blue', onclick: newSession }, 'New channel'),
       h('button', { class: 'btn btn--sm btn--red', id: 'btn-stop', onclick: stop, disabled: !state.streaming }, 'Stop'),
     ),
@@ -3255,6 +3255,87 @@ async function selectModel(slug, model) {
     if (state.view === 'models') renderView()
   } finally {
     switchingModel = false
+  }
+}
+
+// The Comms header's model chip is the PER-CHANNEL model control. It switches
+// ONLY the open channel's session model (`/model` → `session.mutate model`) and
+// deliberately never touches `~/.hermes/config.yaml` — the global default (what
+// new channels start on) stays as it is, and so do other surfaces. The Models
+// view (`selectModel`) remains the place to change the global default.
+/**
+ * Open the per-channel model picker (a scrim dialog over the console).
+ */
+async function openChannelModel() {
+  if (!state.sessionId && !demo) { toast('No channel is open — create one first', 'err'); return }
+  const current = state.info?.model || ''
+  const holder = h('div', { class: 'modelpick' }, h('div', { class: 'empty' }, h('h2', {}, 'Reading crew manifest…')))
+  const scrim = requestModal('Channel model', [
+    h('p', { class: 'modelpick__hint' }, 'Switches this channel only — the default model for new channels is unchanged.'),
+    holder,
+  ], [h('button', { class: 'btn btn--ghost', onclick: () => scrim.remove() }, 'Close')])
+  try {
+    const res = demo ? { providers: DEMO.providers } : await gw.request('model.options', {})
+    const providers = res.providers || []
+    holder.innerHTML = ''
+    for (const p of providers) {
+      const models = p.models || []
+      const featured = p.featured_models || []
+      const ordered = [...new Set([...featured, ...models])]
+      const grid = h('div', { class: 'model__grid' })
+      if (!models.length) grid.append(h('span', { class: 'model__name' }, 'no models'))
+      for (const m of ordered) {
+        const cur = m === current
+        grid.append(h('button', {
+          class: `modelbtn${cur ? ' cur' : ''}`,
+          title: `${p.slug} · ${m}${cur ? ' (current)' : ''}`,
+          onclick: () => selectChannelModel(p.slug, m, scrim),
+        }, m))
+      }
+      holder.append(h('div', { class: 'model' },
+        h('span', { class: 'model__provider' }, p.name || p.slug),
+        h('span', { class: 'model__name' }, `${models.length} models${featured.length ? ' · ' + featured[0] : ''}`),
+        h('span', { class: `badge ${p.is_current ? 'current' : p.authenticated ? '' : 'off'}` }, p.is_current ? 'current' : p.authenticated ? 'linked' : 'offline'),
+      ), grid)
+    }
+    if (!providers.length) holder.append(h('div', { class: 'empty' }, h('h2', {}, 'No providers'), h('p', {}, 'No model providers are configured on this vessel.')))
+  } catch (e) {
+    holder.innerHTML = ''
+    holder.append(h('div', { class: 'empty' }, h('h2', {}, 'Manifest unavailable'), h('p', {}, errMsg(e))))
+  }
+}
+
+let switchingChannelModel = false
+/**
+ * Switch ONLY the open channel's model — session-scoped `/model`, the counterpart
+ * of `selectModel` in the Models view (which also writes the global default).
+ * @param {string} slug
+ * @param {string} model
+ * @param {any} [scrim]
+ */
+async function selectChannelModel(slug, model, scrim) {
+  if (switchingChannelModel) return
+  if (state.streaming) { toast('Channel is transmitting — try again when idle', 'err'); return }
+  if (demo) {
+    state.info = { ...(state.info || {}), model, provider: slug }
+    paintModel()
+    toast(`Channel model → ${model} (demo)`, 'ok')
+    if (scrim) scrim.remove()
+    return
+  }
+  if (!state.sessionId) { toast('No channel is open — create one first', 'err'); return }
+  switchingChannelModel = true
+  try {
+    const r = await gw.request('slash.exec', { session_id: state.sessionId, command: `/model ${model} --provider ${slug}` }, 120_000)
+    const out = (r && r.output ? String(r.output).trim().split('\n')[0] : '')
+    state.info = { ...(state.info || {}), model, provider: slug }
+    paintModel()
+    toast(out || `Channel model → ${model}`, 'ok')
+    if (scrim) scrim.remove()
+  } catch (e) {
+    toast(`Could not switch channel model: ${errMsg(e)}`, 'err')
+  } finally {
+    switchingChannelModel = false
   }
 }
 
