@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.7] - 2026-12-21
+
+### Fixed
+
+- Switch a channel's model with session.mutate, not slash.exec (#121)
+
 ## [1.6.6] - 2026-12-21
 
 ### Added
@@ -389,7 +395,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.6...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.7...HEAD
+[1.6.7]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.6...v1.6.7
 [1.6.6]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.5...v1.6.6
 [1.6.5]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.4...v1.6.5
 [1.6.4]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.3...v1.6.4
