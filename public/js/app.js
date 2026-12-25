@@ -1586,12 +1586,27 @@ async function send() {
   scrollTranscript()
   try {
     setBusy(true)
-    await gw.request('prompt.submit', { session_id: state.sessionId, text: wireText }, 300_000)
+    // The owner requires a client-side admission key on `prompt.submit` (`submission_id`,
+    // wire code 4001 `invalid_params` without it). One id per message: the owner dedupes on
+    // it, so a redelivered frame cannot run the same order twice.
+    await gw.request('prompt.submit', {
+      session_id: state.sessionId,
+      text: wireText,
+      submission_id: submissionId(),
+    }, 300_000)
     sfxPlay('send')
   } catch (e) {
     setBusy(false)
     toast(`Transmission failed: ${errMsg(e)}`, 'err')
   }
+}
+
+/** Admission key for `prompt.submit`: `crypto.randomUUID` where available, else a random fallback. */
+function submissionId() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  } catch { /* fall through */ }
+  return `lcars-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
 async function stop() {
