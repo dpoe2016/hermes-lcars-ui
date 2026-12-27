@@ -476,6 +476,49 @@ button.chip { background: none; font-family: inherit; }
 .msg__body pre { font-family: var(--font-mono); background: #0c0c1a; border-left: 3px solid var(--teal); padding: 10px 14px; border-radius: 6px; overflow: auto; font-size: 13px; color: #cfe8ff; }
 .msg__body h1, .msg__body h2, .msg__body h3 { font-family: var(--font-display); letter-spacing: 0.08em; color: var(--gold); margin: 8px 0 4px; }
 
+/* Markdown tables (reply body and markdown file preview) — a real grid, not
+   pipes: gold header band with black text (the LCARS "active row" idiom),
+   ruled cells, zebra body, numeric columns right-aligned. The wrapper scrolls
+   sideways instead of squeezing a wide table into nothing. */
+.mdtable {
+  margin: 10px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0 10px 10px 0;
+}
+.mdtable table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  font-family: var(--font-label);
+  font-size: 14px;
+}
+.mdtable th,
+.mdtable td {
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+  line-height: 1.35;
+}
+.mdtable thead th {
+  background: var(--gold);
+  color: var(--ink);
+  border-color: var(--gold);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.mdtable tbody tr:nth-child(even) td { background: rgba(153, 204, 255, 0.05); }
+.mdtable tbody tr:hover td { background: rgba(255, 204, 102, 0.07); }
+.mdtable .md-al--right { text-align: right; font-variant-numeric: tabular-nums; }
+.mdtable .md-al--center { text-align: center; }
+.mdtable code { font-family: var(--font-mono); font-size: 12.5px; }
+
 /* Delivered-file chips: a `MEDIA:`/`@file:` reference in a reply becomes an
    LCARS card under the message; clicking it opens the file in the preview pane
    beside the chat. */
