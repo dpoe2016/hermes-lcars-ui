@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.9] - 2026-12-27
+
+### Changed
+
+- Render GFM pipe tables as real LCARS tables (#125)
+
 ## [1.6.8] - 2026-12-25
 
 ### Fixed
@@ -401,7 +407,8 @@ dependencies, no bundler, no build step — plain browser ES modules + one Node 
 - `request.cancel` closes the pending card instead of throwing.
 - Transcription errors surface the backend's message.
 
-[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.8...HEAD
+[Unreleased]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.9...HEAD
+[1.6.9]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.8...v1.6.9
 [1.6.8]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.7...v1.6.8
 [1.6.7]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.6...v1.6.7
 [1.6.6]: https://github.com/dpoe2016/hermes-lcars-ui/compare/v1.6.5...v1.6.6
