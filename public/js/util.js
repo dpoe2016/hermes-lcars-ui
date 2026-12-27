@@ -54,6 +54,75 @@ export function esc(s) {
     .replace(/"/g, '&quot;')
 }
 
+/** Split a GFM table row ("| a | b |" or "a | b") into trimmed cells. An
+ * escaped `\|` belongs to the cell text and never splits a column. */
+/**
+ * @param {string} line
+ * @returns {string[]}
+ */
+function tableCells(line) {
+  const s = String(line).trim().replace(/^\|/, '')
+  /** @type {string[]} */
+  const cells = []
+  let cur = ''
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]
+    if (ch === '\\' && s[i + 1] === '|') { cur += '|'; i++; continue }
+    if (ch === '|') { cells.push(cur); cur = ''; continue }
+    cur += ch
+  }
+  cells.push(cur)
+  if (cells.length > 1 && s.endsWith('|')) cells.pop() // the trailing pipe opens no cell
+  return cells.map((c) => c.trim())
+}
+
+/** Right-align a column whose body is entirely numeric (unless marked). */
+const NUMERIC_CELL = /^[+-]?[\d][\d.,\s]*\s*(?:%|€|\$|BTC|sats?)?$/i
+
+/**
+ * Turn GFM pipe tables into a real <table>. Runs before the inline pass, so a
+ * cell may carry bold/code/links while a `|` inside inline code cannot split a
+ * column. A table is emitted as its own block (blank lines around it) because
+ * the paragraph pass must leave it alone — a <div> inside a <p> is invalid.
+ * @param {string} text
+ * @returns {string}
+ */
+function tablesToHtml(text) {
+  const lines = text.split('\n')
+  /** @type {string[]} */
+  const out = []
+  let i = 0
+  while (i < lines.length) {
+    const head = lines[i]
+    const delim = lines[i + 1]
+    const hCells = head && head.includes('|') ? tableCells(head) : null
+    const dCells = delim ? tableCells(delim) : null
+    if (hCells && dCells && dCells.length === hCells.length && dCells.every((c) => /^:?-+:?$/.test(c))) {
+      /** @type {string[][]} */
+      const rows = []
+      let j = i + 2
+      while (j < lines.length && lines[j].includes('|') && lines[j].trim() !== '') { rows.push(tableCells(lines[j])); j++ }
+      const align = dCells.map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : c.startsWith(':') ? 'left' : ''))
+      for (let k = 0; k < hCells.length; k++) {
+        if (align[k]) continue
+        const col = rows.map((r) => (r[k] || '').trim()).filter(Boolean)
+        if (col.length && col.every((c) => NUMERIC_CELL.test(c))) align[k] = 'right'
+      }
+      const cell = (/** @type {string} */ tag, /** @type {string} */ txt, /** @type {number} */ k) =>
+        `<${tag}${align[k] ? ` class="md-al--${align[k]}"` : ''}>${txt}</${tag}>`
+      const body = rows
+        .map((r) => `<tr>${hCells.map((_, k) => cell('td', r[k] || '', k)).join('')}</tr>`)
+        .join('')
+      out.push('', `<div class="mdtable"><table><thead><tr>${hCells.map((t, k) => cell('th', t, k)).join('')}</tr></thead><tbody>${body}</tbody></table></div>`, '')
+      i = j
+      continue
+    }
+    out.push(head)
+    i++
+  }
+  return out.join('\n')
+}
+
 /** Minimal, safe-ish Markdown → HTML for agent replies. */
 /**
  * @param {string} src
@@ -69,6 +138,8 @@ export function markdown(src) {
     blocks.push(`<pre data-lang="${lang}">${code.replace(/\n$/, '')}</pre>`)
     return `\u0000${blocks.length - 1}\u0000`
   })
+  // tables (GFM)
+  text = tablesToHtml(text)
   // inline code
   text = text.replace(/`([^`\n]+)`/g, '<code>$1</code>')
   // headings
@@ -96,7 +167,7 @@ export function markdown(src) {
   // paragraphs (leave existing block tags alone)
   text = text
     .split(/\n{2,}/)
-    .map((chunk) => (/^\s*<(h\d|ul|ol|pre|blockquote)/.test(chunk) || /\u0000/.test(chunk) ? chunk : `<p>${chunk.replace(/\n/g, '<br/>')}</p>`))
+    .map((chunk) => (/^\s*<(h\d|ul|ol|pre|blockquote|div|table)/.test(chunk) || /\u0000/.test(chunk) ? chunk : `<p>${chunk.replace(/\n/g, '<br/>')}</p>`))
     .join('')
   // restore code blocks
   text = text.replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[Number(i)])

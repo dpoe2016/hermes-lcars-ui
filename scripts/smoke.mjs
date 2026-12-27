@@ -215,6 +215,29 @@ try {
     check('the delivery lines leave the displayed body', !/MEDIA:/.test(parser.withoutDeliveryLines(demoText)))
   }
 
+  // ── GFM tables in a reply render as a REAL table, not pipes ────────────────
+  {
+    const { markdown } = await import('../public/js/util.js')
+    const md = markdown('| Coin | Menge |\n| --- | ---: |\n| BTC | **1.234** |\n| ETH | 12 |')
+    check('a pipe table becomes a <table>', md.includes('<div class="mdtable"><table>') && md.includes('<thead>') && md.includes('<tbody>'))
+    check('header cells and body cells are th/td', md.includes('<th>Coin</th>') && /<td[^>]*><strong>1\.234<\/strong><\/td>/.test(md))
+    check('inline markdown inside a cell still renders', md.includes('<strong>1.234</strong>'))
+    check('a :--: alignment marker is honoured', md.includes('<th class="md-al--right">Menge</th>'))
+    check('no raw pipe row survives into the body', !/^\|/m.test(md) && !md.includes('| --- |'))
+    const num = markdown('| Coin | Wert |\n| --- | --- |\n| BTC | 92.400 |\n| ETH | 3.150 |')
+    check('an all-numeric column is right-aligned by itself', num.includes('<th class="md-al--right">Wert</th>'))
+    const single = markdown('Name | Wert\n--- | ---\nBTC | 92.400')
+    check('a table without outer pipes is recognised too', single.includes('<td>BTC</td>') && single.includes('92.400'))
+    const esc = markdown('| a |\n| --- |\n| x \\| y |')
+    check('an escaped pipe stays in its cell', esc.includes('<td>x | y</td>'))
+    const prose = markdown('kein | tabelle\nnur | text')
+    check('two pipe lines without a delimiter row stay a paragraph', prose.includes('<p>') && !prose.includes('<table>'))
+    const fenced = markdown('```\n| a | b |\n| --- | --- |\n| 1 | 2 |\n```')
+    check('a table inside a code fence stays code', fenced.includes('<pre') && !fenced.includes('<table>'))
+    const around = markdown('Ergebnis:\n| a | b |\n| --- | --- |\n| 1 | 2 |\nFazit.')
+    check('a table sits between two paragraphs', around.includes('</p>') && around.includes('<div class="mdtable">') && around.endsWith('<p>Fazit.</p>'))
+  }
+
   const fontsCss = await get(plain.base, '/styles/fonts.css')
   check('GET /styles/fonts.css serves local @font-face', fontsCss.status === 200 && fontsCss.body.includes('@font-face') && fontsCss.body.includes("'Antonio'"))
   const fontFile = (fontsCss.body.match(/url\((\.\.\/fonts\/[^)]+\.woff2)\)/) || [])[1]
